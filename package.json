@@ -12,7 +12,8 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
     "@turf/turf": "^7.1.0",
-    "ol": "^10.2.1"
+    "ol": "^10.2.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "vite": "^6.0.0"

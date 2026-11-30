@@ -1,297 +1,301 @@
-export function renderHomeView(container, datasets, { onNavigate }) {
-  const { summary, kelurahan } = datasets;
+import { Diorama3DMap, hasWebGLSupport } from './three/diorama3d.js';
+import { escapeHtml } from '../utils/html.js';
 
-  const zoneCounts = {
-    tinggi: kelurahan.features.filter((f) => f.properties.zona_panas === 'Zona Panas Tinggi').length,
-    sedang: kelurahan.features.filter((f) => f.properties.zona_panas === 'Zona Panas Sedang').length,
-    sejuk: kelurahan.features.filter((f) => f.properties.zona_panas === 'Zona Sejuk').length,
-  };
-  const totalKel = summary.kelurahanCount || 14;
-  const pctTinggi = ((zoneCounts.tinggi / totalKel) * 100).toFixed(0);
-  const pctSedang = ((zoneCounts.sedang / totalKel) * 100).toFixed(0);
-  const pctSejuk = ((zoneCounts.sejuk / totalKel) * 100).toFixed(0);
+export function mountHomeView(container, store, { onNavigate }) {
+  let storyDiorama = null;
+  let observer = null;
+  let stageHostEl = null;
 
-  container.innerHTML = `
-    <div class="home-container">
-      <!-- EDITORIAL MASTHEAD -->
-      <section class="atlas-masthead">
-        <div>
-          <div class="eyebrow">0°31'N 101°27'E · KOTA PEKANBARU, RIAU · WEB GIS KELOMPOK 8</div>
-          <h1 class="masthead-title">
-            Atlas Mikroiklim Koridor Jalan &amp; Tutupan Vegetasi Perkotaan Pekanbaru
-          </h1>
-          <p class="masthead-lead">
-            Platform Sistem Informasi Geografis berbasis <strong>OpenLayers</strong> yang difokuskan khusus pada
-            wilayah <strong>Kota Pekanbaru (${summary.totalKelurahanCount} kelurahan)</strong> untuk memetakan
-            variasi suhu koridor jalan, kelembapan relatif, skor vegetasi, dan tata guna lahan
-            pada <strong>${summary.kelurahanCount} kelurahan tersurvei</strong> (serta menampilkan seluruh
-            ${summary.unsurveyedKelurahanCount} kelurahan lainnya sebagai konteks administratif).
-          </p>
-          <div class="masthead-actions">
-            <button type="button" class="btn-primary" id="home-cta-map">
-              <span>Buka Peta Interaktif</span>
-              <span aria-hidden="true">→</span>
-            </button>
-            <button type="button" class="btn-secondary" id="home-cta-analysis">
-              Eksplorasi Matriks Keputusan
-            </button>
-          </div>
-          <div class="masthead-meta-strip">
-            <span><strong>Basemap:</strong> OpenLayers + OSM / Esri Canvas / Topo / Imagery</span>
-            <span><strong>CRS Survei:</strong> WGS 84 (EPSG:4326)</span>
-            <span><strong>CRS Geometri:</strong> UTM Zone 47N (EPSG:32647)</span>
-          </div>
-        </div>
+  function render() {
+    const datasets = store.state.datasets;
+    if (!datasets) return;
+    const { summary, kelurahan } = datasets;
 
-        <!-- LIVE SURVEY BENCHMARK FOLIO -->
-        <aside class="folio-card" aria-label="Ringkasan Data Survei">
-          <div class="folio-card-header">
-            <h2 class="folio-card-title">Ringkasan Observasi Lapangan</h2>
-            <span class="folio-tag">Data Primer</span>
-          </div>
+    const zoneCounts = {
+      tinggi: kelurahan.features.filter((f) => f.properties.zona_panas === 'Zona Panas Tinggi').length,
+      sedang: kelurahan.features.filter((f) => f.properties.zona_panas === 'Zona Panas Sedang').length,
+      sejuk: kelurahan.features.filter((f) => f.properties.zona_panas === 'Zona Sejuk').length,
+    };
+    const totalSurveyed = summary.kelurahanCount || 14;
+    const pctTinggi = Math.round((zoneCounts.tinggi / totalSurveyed) * 100);
+    const pctSedang = Math.round((zoneCounts.sedang / totalSurveyed) * 100);
+    const pctSejuk = Math.max(0, 100 - pctTinggi - pctSedang);
 
-          <div class="metric-grid">
-            <div class="metric-cell">
-              <div class="metric-label">Titik Pengamatan</div>
-              <div class="metric-value">${summary.pointCount} <span style="font-size:13px;font-weight:400;">lokasi</span></div>
-              <div class="metric-sub">${summary.kelurahanCount} / ${summary.totalKelurahanCount} kelurahan disurvei</div>
+    // Dispose any prior instance before re-rendering
+    cleanupStoryResources();
+
+    container.innerHTML = `
+      <div class="home-story-layout">
+        <!-- LEFT COLUMN: EDITORIAL SCROLL STORYTELLING -->
+        <div class="home-story-column">
+          <!-- HERO ABOVE THE FOLD -->
+          <section class="home-hero-block" id="beat-hero" data-beat="0">
+            <div>
+              <span class="eyebrow">SISTEM INFORMASI GEOGRAFIS · POLITEKNIK CALTEX RIAU</span>
             </div>
-            <div class="metric-cell">
-              <div class="metric-label">Rentang Suhu Survei</div>
-              <div class="metric-value">${summary.minTemp}–${summary.maxTemp}°C</div>
-              <div class="metric-sub">Rata-rata ${summary.avgTemp}°C</div>
-            </div>
-            <div class="metric-cell">
-              <div class="metric-label">Jaringan Jalan &amp; Buffer</div>
-              <div class="metric-value">${summary.roadTotalKm} km</div>
-              <div class="metric-sub">${summary.roadCount} ruas · ${summary.totalBufferIntersectHa} ha (50m)</div>
-            </div>
-            <div class="metric-cell">
-              <div class="metric-label">Kelembapan &amp; Vegetasi</div>
-              <div class="metric-value">${summary.avgHum}% · ${summary.avgVeg}</div>
-              <div class="metric-sub">Skor vegetasi rata-rata</div>
-            </div>
-          </div>
+            <h1 class="hero-headline">
+              Membaca Detak Mikroiklim Pekanbaru dalam Ruang 3D.
+            </h1>
+            <p class="hero-subheadline">
+              Atlas WebGIS interaktif yang memadukan <strong>Diorama Arsitektur Three.js</strong> dan
+              presisi kartografis <strong>OpenLayers 10</strong> untuk memetakan
+              <strong>${summary.pointCount} titik survei lapangan</strong> di
+              <strong>${summary.kelurahanCount} kelurahan tersurvei</strong> (dari
+              ${summary.totalKelurahanCount} kelurahan utuh Kota Pekanbaru) berbasis
+              <strong>Supabase PostgreSQL/PostGIS</strong>.
+            </p>
 
-          <div class="zone-strip-title">Distribusi Klasifikasi Zona Panas (${totalKel} Tersurvei dari ${summary.totalKelurahanCount} Kel.)</div>
-          <div class="zone-bar" role="img" aria-label="Proporsi Zona Panas Kelurahan">
-            <div style="width:${pctTinggi}%;background:#C4492D;" title="Zona Panas Tinggi: ${zoneCounts.tinggi}"></div>
-            <div style="width:${pctSedang}%;background:#D69135;" title="Zona Panas Sedang: ${zoneCounts.sedang}"></div>
-            <div style="width:${pctSejuk}%;background:#2C7559;" title="Zona Sejuk: ${zoneCounts.sejuk}"></div>
-          </div>
-          <div class="zone-legend-row">
-            <span><i class="dot" style="background:#C4492D"></i>Panas Tinggi: <strong>${zoneCounts.tinggi}</strong></span>
-            <span><i class="dot" style="background:#D69135"></i>Panas Sedang: <strong>${zoneCounts.sedang}</strong></span>
-            <span><i class="dot" style="background:#2C7559"></i>Sejuk: <strong>${zoneCounts.sejuk}</strong></span>
-          </div>
-        </aside>
-      </section>
-
-      <!-- 4-STAGE SPATIAL ANALYSIS PIPELINE -->
-      <section class="home-section">
-        <div class="section-heading-row">
-          <div>
-            <h2 class="section-title">Alur Empat Analisis Spasial Terintegrasi</h2>
-            <p class="section-desc">
-              Keempat metode analisis spasial dari dokumen kerja ArcMap dijalankan berurutan karena menjawab
-              pertanyaan keruangan yang saling melengkapi — bukan saling menggantikan.
-            </p>
-          </div>
-        </div>
-
-        <div class="pipeline-grid">
-          <article class="pipeline-card">
-            <div class="pipeline-top">
-              <span class="pipeline-step">01 · SPATIAL QUERY</span>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <polygon points="3,6 19,3 21,18 5,21" fill="#E5EFEA" stroke="#1F5D46" stroke-width="1.4"/>
-                <circle cx="10" cy="11" r="2.1" fill="#C4492D"/>
-                <circle cx="15" cy="14" r="2.1" fill="#C4492D"/>
-                <circle cx="13" cy="8" r="2.1" fill="#C4492D"/>
-              </svg>
+            <div class="hero-cta-row">
+              <button type="button" class="btn-tactile" id="home-cta-map">
+                <span>Jelajahi Peta 3D &amp; 2D</span>
+                <span aria-hidden="true">→</span>
+              </button>
+              <button type="button" class="btn-tactile-secondary" id="home-cta-methodology">
+                <span>Pelajari Metodologi</span>
+                <span aria-hidden="true">↓</span>
+              </button>
             </div>
-            <h3>Select By Location</h3>
-            <p class="pipeline-question">
-              “Titik pengamatan mana yang berada di dalam cakupan wilayah 14 kelurahan?”
-            </p>
-            <p class="pipeline-detail">
-              Relasi <code>Are within source layer feature</code> memverifikasi seluruh <strong>30 titik</strong>
-              survei masuk dalam area kajian administratif tanpa ada titik di luar batas.
-            </p>
-            <div class="pipeline-io">DataKel8 (Point) + 14 Kelurahan → 30 Titik Terpilih</div>
-          </article>
 
-          <article class="pipeline-card">
-            <div class="pipeline-top">
-              <span class="pipeline-step">02 · BUFFER 50M</span>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 18 L12 10 L20 6" stroke="#2A5C82" stroke-width="8" stroke-linecap="round" stroke-opacity="0.25"/>
-                <path d="M4 18 L12 10 L20 6" stroke="#2A5C82" stroke-width="2" stroke-linecap="round"/>
-              </svg>
+            <div class="hero-floating-stats">
+              <div class="glass-surface-strong stat-pill-card">
+                <div class="stat-pill-label">Suhu Rata-rata Live</div>
+                <div class="stat-pill-value" style="color:var(--zone-warm);">${summary.avgTemp}°C</div>
+                <div style="font-size:11px;color:var(--ink-muted);">Rentang ${summary.minTemp}–${summary.maxTemp}°C</div>
+              </div>
+              <div class="glass-surface-strong stat-pill-card">
+                <div class="stat-pill-label">Cakupan Wilayah</div>
+                <div class="stat-pill-value" style="color:var(--accent-deep);">${summary.kelurahanCount} <span style="font-size:13px;font-weight:500;color:var(--ink-muted);">/ ${summary.totalKelurahanCount} Kel.</span></div>
+                <div style="font-size:11px;color:var(--ink-muted);">Batas utuh Pekanbaru</div>
+              </div>
+              <div class="glass-surface-strong stat-pill-card">
+                <div class="stat-pill-label">Titik Survei Aktif</div>
+                <div class="stat-pill-value" style="color:var(--zone-cool);">${summary.pointCount} <span style="font-size:13px;font-weight:500;color:var(--ink-muted);">Titik</span></div>
+                <div style="font-size:11px;color:var(--ink-muted);">${datasets.dataSource === 'supabase' ? 'Supabase PostGIS' : 'GeoJSON Lokal'}</div>
+              </div>
             </div>
-            <h3>Buffer Jaringan Jalan</h3>
-            <p class="pipeline-question">
-              “Area mana saja yang berada dalam jarak 50 meter dari jaringan jalan?”
-            </p>
-            <p class="pipeline-detail">
-              Dihitung pada CRS proyeksi metrik <code>EPSG:32647</code> dengan parameter
-              <code>50m · FULL · ROUND · PLANAR · Dissolve ALL</code>.
-            </p>
-            <div class="pipeline-io">Jalan_Final_KEL8 (30 ruas) → MultiPolygon Buffer</div>
-          </article>
+          </section>
 
-          <article class="pipeline-card">
-            <div class="pipeline-top">
-              <span class="pipeline-step">03 · INTERSECT</span>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <rect x="3" y="4" width="12" height="14" fill="#E7EFF5" stroke="#2A5C82" stroke-width="1.3"/>
-                <rect x="9" y="7" width="12" height="13" fill="#F9E9E4" fill-opacity="0.7" stroke="#C4492D" stroke-width="1.3"/>
-              </svg>
+          <!-- BABAK 1: URBAN HEAT ISLAND CONTRAST -->
+          <section class="ceramic-card story-beat-section is-current" id="beat-1" data-beat="1">
+            <span class="eyebrow">BABAK 01 · FENOMENA URBAN HEAT ISLAND</span>
+            <h2 style="font-size:24px;margin:10px 0 8px;">Kontras Zona Panas &amp; Ruang Terbuka Hijau</h2>
+            <p style="font-size:14.5px;color:var(--ink-secondary);margin:0 0 14px;">
+              Koridor jalan perdagangan dan permukiman padat di pusat kota cenderung menyimpan energi panas
+              lebih tinggi dibanding kawasan berkanopi vegetasi rapat di pinggiran maupun koridor teduh.
+              Sungai Siak menjadi penanda orientasi geografis utama yang membelah kawasan utara dan selatan.
+            </p>
+
+            <div style="font-size:12px;font-weight:600;color:var(--ink-secondary);margin-bottom:6px;">
+              Distribusi ${totalSurveyed} Kelurahan Tersurvei
             </div>
-            <h3>Overlay / Intersect</h3>
-            <p class="pipeline-question">
-              “Berapa luas bagian buffer 50m yang masuk ke masing-masing kelurahan?”
-            </p>
-            <p class="pipeline-detail">
-              Memotong buffer jalan terhadap batas kelurahan menghasilkan <strong>16 fragmen</strong>
-              (2 kelurahan terbelah di tepi) dengan kolom luas irisan <code>Luas_ha_1</code>.
-            </p>
-            <div class="pipeline-io">Buffer 50m ∩ Kelurahan → 16 Fragmen (${summary.totalBufferIntersectHa} ha)</div>
-          </article>
-
-          <article class="pipeline-card">
-            <div class="pipeline-top">
-              <span class="pipeline-step">04 · SPATIAL JOIN</span>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <polygon points="3,5 20,4 19,19 4,18" fill="#FBF1E3" stroke="#C97A2B" stroke-width="1.4"/>
-                <text x="8" y="14" font-size="7" font-family="monospace" fill="#17211C">MEAN</text>
-              </svg>
+            <div style="display:flex;height:12px;border-radius:999px;overflow:hidden;gap:2px;margin-bottom:10px;">
+              <div style="width:${pctTinggi}%;background:var(--zone-hot);" title="Zona Panas Tinggi: ${zoneCounts.tinggi}"></div>
+              <div style="width:${pctSedang}%;background:var(--zone-warm);" title="Zona Panas Sedang: ${zoneCounts.sedang}"></div>
+              <div style="width:${pctSejuk}%;background:var(--zone-cool);" title="Zona Sejuk: ${zoneCounts.sejuk}"></div>
             </div>
-            <h3>Agregasi Wilayah</h3>
-            <p class="pipeline-question">
-              “Berapa jumlah titik, rata-rata suhu, kelembapan &amp; vegetasi per kelurahan?”
-            </p>
-            <p class="pipeline-detail">
-              Operasi <code>JOIN_ONE_TO_ONE</code> (Merge Rule: <code>MEAN</code>) merangkum
-              <code>Join_Count = 30</code> untuk peta koroplet tematik dan pembobotan keputusan.
-            </p>
-            <div class="pipeline-io">14 Kelurahan + DataKel8 → Peta Tematik Wilayah</div>
-          </article>
-        </div>
-      </section>
+            <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;">
+              <span><i class="dot" style="background:var(--zone-hot);margin-right:5px;"></i>Panas Tinggi: <strong>${zoneCounts.tinggi}</strong></span>
+              <span><i class="dot" style="background:var(--zone-warm);margin-right:5px;"></i>Panas Sedang: <strong>${zoneCounts.sedang}</strong></span>
+              <span><i class="dot" style="background:var(--zone-cool);margin-right:5px;"></i>Sejuk: <strong>${zoneCounts.sejuk}</strong></span>
+            </div>
+          </section>
 
-      <!-- DATA INVENTORY + METHODOLOGICAL LIMITATIONS -->
-      <section class="home-section">
-        <div class="two-col-split">
-          <div>
-            <div class="section-heading-row" style="margin-bottom:14px;">
-              <div>
-                <h2 class="section-title">Inventaris Layer Data GeoJSON</h2>
-                <p class="section-desc">
-                  Seluruh data berproyeksi UTM Zone 47N telah dikonversi ke WGS 84 (<code>EPSG:4326</code>)
-                  agar presisi saat dirender pada OpenLayers (<code>EPSG:3857</code>).
+          <!-- BABAK 2: 30 TITIK SURVEI & PARAMETER MIKROIKLIM -->
+          <section class="ceramic-card story-beat-section" id="beat-2" data-beat="2">
+            <span class="eyebrow">BABAK 02 · SURVEI ${summary.pointCount} TITIK &amp; PARAMETER</span>
+            <h2 style="font-size:24px;margin:10px 0 8px;">Empat Parameter Pengamatan Lapangan</h2>
+            <p style="font-size:14.5px;color:var(--ink-secondary);margin:0 0 14px;">
+              Setiap titik diukur di sepanjang ${summary.roadTotalKm} km ruas jalan survei dengan
+              atribut lingkungan sekitar untuk analisis overlay koridor penyangga 50 meter.
+            </p>
+
+            <div class="crs-pipeline-grid">
+              <div class="crs-card">
+                <div style="font-size:11.5px;font-weight:700;color:var(--zone-hot);">SUHU UDARA (°C)</div>
+                <div class="mono" style="font-size:18px;font-weight:700;margin:4px 0;">${summary.minTemp}–${summary.maxTemp}°C</div>
+                <div style="font-size:12px;color:var(--ink-secondary);">Rata-rata kota <strong>${summary.avgTemp}°C</strong>. Menentukan intensitas stres termal jalan.</div>
+              </div>
+              <div class="crs-card">
+                <div style="font-size:11.5px;font-weight:700;color:var(--accent-deep);">KELEMBAPAN RELATIF (%)</div>
+                <div class="mono" style="font-size:18px;font-weight:700;margin:4px 0;">${summary.avgHum}% avg</div>
+                <div style="font-size:12px;color:var(--ink-secondary);">Pengukuran valid mengecualikan titik tanpa pembacaan RH (0%).</div>
+              </div>
+              <div class="crs-card">
+                <div style="font-size:11.5px;font-weight:700;color:var(--zone-cool);">VEGETASI / RTH (0–9)</div>
+                <div class="mono" style="font-size:18px;font-weight:700;margin:4px 0;">${summary.avgVeg} / 9</div>
+                <div style="font-size:12px;color:var(--ink-secondary);">Skor kerapatan kanopi &amp; penghijauan tepi jalan hasil observasi primer.</div>
+              </div>
+              <div class="crs-card">
+                <div style="font-size:11.5px;font-weight:700;color:var(--zone-warm);">INDEKS KENYAMANAN (THI)</div>
+                <div class="mono" style="font-size:18px;font-weight:700;margin:4px 0;">${summary.avgThi ?? '-'} °C</div>
+                <div style="font-size:12px;color:var(--ink-secondary);">Dihitung dinamis (Thom Index) dari suhu &amp; kelembapan valid tanpa mengubah DB.</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- BABAK 3: ARSITEKTUR SPASIAL & PIPELINE CRS -->
+          <section class="ceramic-card story-beat-section" id="beat-3" data-beat="3">
+            <span class="eyebrow">BABAK 03 · PIPELINE ARSITEKTUR SPASIAL &amp; CRS</span>
+            <h2 style="font-size:24px;margin:10px 0 8px;">Pipeline Proyeksi &amp; Integrasi Database</h2>
+            <p style="font-size:14.5px;color:var(--ink-secondary);margin:0 0 12px;">
+              Menjaga konsistensi koordinat mulai dari penyimpanan PostGIS, perhitungan luas/jarak metrik UTM,
+              hingga rendering 2D OpenLayers dan diorama metrik 3D:
+            </p>
+
+            <div class="crs-pipeline-grid">
+              <div class="crs-card">
+                <div class="mono" style="font-size:12px;font-weight:700;color:var(--accent-deep);">EPSG:4326 (WGS 84)</div>
+                <p style="font-size:12.5px;color:var(--ink-secondary);margin:6px 0 0;">
+                  Penyimpanan koordinat geografis mentah dan kolom <code>geometry(Point, 4326)</code> di Supabase PostgreSQL/PostGIS.
+                </p>
+              </div>
+              <div class="crs-card">
+                <div class="mono" style="font-size:12px;font-weight:700;color:var(--zone-cool);">EPSG:32647 (UTM Zone 47N)</div>
+                <p style="font-size:12.5px;color:var(--ink-secondary);margin:6px 0 0;">
+                  Perhitungan metrik akurat untuk luas kelurahan (<code>luas_ha</code>), Buffer jalan <strong>50 m</strong>, dan 16 fragmen Intersect (<code>${summary.totalBufferIntersectHa} ha</code>).
+                </p>
+              </div>
+              <div class="crs-card">
+                <div class="mono" style="font-size:12px;font-weight:700;color:var(--zone-warm);">EPSG:3857 (Web Mercator)</div>
+                <p style="font-size:12.5px;color:var(--ink-secondary);margin:6px 0 0;">
+                  Proyeksi rendering tile peta web dan interaksi 10 layer vektor pada <strong>OpenLayers 10</strong>.
+                </p>
+              </div>
+              <div class="crs-card">
+                <div class="mono" style="font-size:12px;font-weight:700;color:var(--ink-primary);">Local Metric 3D Projection</div>
+                <p style="font-size:12.5px;color:var(--ink-secondary);margin:6px 0 0;">
+                  Transformasi terpusat di <code>(101.4520° E, 0.5320° N)</code> dengan koreksi <code>cos(lat)</code> untuk ekstrusi 3D bebas distorsi.
                 </p>
               </div>
             </div>
+          </section>
 
-            <div class="data-table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Layer WebGIS</th>
-                    <th>Geometri</th>
-                    <th>Jumlah</th>
-                    <th>Sumber &amp; CRS Asal</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><strong>Titik Pengamatan Survei</strong><br><span style="font-size:11.5px;color:var(--ink-muted);">Suhu, Kelembapan, Vegetasi, Bangunan</span></td>
-                    <td><span class="geom-badge">Point</span></td>
-                    <td class="mono">${summary.pointCount}</td>
-                    <td class="mono" style="font-size:11.5px;">DataKel8 · EPSG:4326</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Jaringan Jalan Terukur</strong><br><span style="font-size:11.5px;color:var(--ink-muted);">Kelas jalan &amp; panjang ruas</span></td>
-                    <td><span class="geom-badge">LineString</span></td>
-                    <td class="mono">${summary.roadCount}</td>
-                    <td class="mono" style="font-size:11.5px;">Jalan_Final_KEL8 · UTM 47N → 4326</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Seluruh Kelurahan Pekanbaru</strong><br><span style="font-size:11.5px;color:var(--ink-muted);">${summary.kelurahanCount} tersurvei + ${summary.unsurveyedKelurahanCount} tanpa titik + mask kota</span></td>
-                    <td><span class="geom-badge">Polygon</span></td>
-                    <td class="mono">${summary.totalKelurahanCount}</td>
-                    <td class="mono" style="font-size:11.5px;">map-pku + c_polygon_14 · EPSG:4326</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Buffer Jalan 50 Meter</strong><br><span style="font-size:11.5px;color:var(--ink-muted);">Zona penyangga kedekatan jalan</span></td>
-                    <td><span class="geom-badge">MultiPolygon</span></td>
-                    <td class="mono">1</td>
-                    <td class="mono" style="font-size:11.5px;">Hasil_Buffer_50m · UTM 47N → 4326</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Intersect Buffer × Kelurahan</strong><br><span style="font-size:11.5px;color:var(--ink-muted);">Fragmen irisan &amp; Luas_ha_1</span></td>
-                    <td><span class="geom-badge">Polygon</span></td>
-                    <td class="mono">${summary.intersectRecordCount}</td>
-                    <td class="mono" style="font-size:11.5px;">Hasil_Intersect · UTM 47N → 4326</td>
-                  </tr>
-                  <tr>
-                    <td><strong>Spatial Join Kelurahan</strong><br><span style="font-size:11.5px;color:var(--ink-muted);">Join_Count &amp; agregat MEAN</span></td>
-                    <td><span class="geom-badge">Polygon</span></td>
-                    <td class="mono">${summary.kelurahanCount}</td>
-                    <td class="mono" style="font-size:11.5px;">Hasil_SpatialJoin · EPSG:4326</td>
-                  </tr>
-                  <tr>
-                    <td><strong>5 Zona Makro Kawasan</strong><br><span style="font-size:11.5px;color:var(--ink-muted);">Pengelompokan 5 area besar</span></td>
-                    <td><span class="geom-badge">Polygon</span></td>
-                    <td class="mono">${summary.areaCount}</td>
-                    <td class="mono" style="font-size:11.5px;">c_polygon_5_area · EPSG:4326</td>
-                  </tr>
-                </tbody>
-              </table>
+          <!-- TIM & STACK TEKNOLOGI -->
+          <section class="ceramic-card story-beat-section">
+            <span class="eyebrow">ARSITEKTUR &amp; TIM PENGEMBANG</span>
+            <h2 style="font-size:21px;margin:10px 0 12px;">Kelompok 8 — Sistem Informasi Geografis (PCR)</h2>
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;">
+              <div class="crs-card">
+                <div style="font-weight:700;font-size:13px;">OpenLayers 10.2</div>
+                <div style="font-size:12px;color:var(--ink-secondary);margin-top:3px;">Kartografi 2D presisi, ScaleLine, overlay Intersect, &amp; Spatial Query.</div>
+              </div>
+              <div class="crs-card">
+                <div style="font-weight:700;font-size:13px;">Three.js WebGL</div>
+                <div style="font-size:12px;color:var(--ink-secondary);margin-top:3px;">Diorama maket clay, pencahayaan studio alami, &amp; instanced RTH.</div>
+              </div>
+              <div class="crs-card">
+                <div style="font-weight:700;font-size:13px;">Supabase PostGIS</div>
+                <div style="font-size:12px;color:var(--ink-secondary);margin-top:3px;">Autentikasi Admin, RLS policy, dan sinkronisasi CRUD real-time.</div>
+              </div>
             </div>
-          </div>
-
-          <aside class="limitations-box">
-            <h3>Batasan Interpretasi Ilmiah</h3>
-            <ol class="limitations-list">
-              <li>
-                <strong>Representasi Titik Survei:</strong> Rata-rata suhu dan vegetasi pada
-                Spatial Join hanya mewakili titik pengamatan lapangan yang tersedia (total 30 titik),
-                bukan sensus suhu seluruh permukaan kelurahan.
-              </li>
-              <li>
-                <strong>Parameter Buffer 50 Meter:</strong> Jarak 50 m adalah parameter analisis
-                kedekatan ruang terhadap jalan, bukan batas fisik pengaruh panas atau radius Urban
-                Heat Island yang dibuktikan secara termodinamika.
-              </li>
-              <li>
-                <strong>Makna Geometri Intersect:</strong> Luas irisan (<code>Luas_ha_1</code>)
-                menunjukkan porsi wilayah kelurahan yang berada di dalam koridor 50m jalan,
-                bukan klasifikasi tutupan lahan atau luas aspal.
-              </li>
-              <li>
-                <strong>Skala Indeks Vegetasi:</strong> Nilai <code>Vegetasi</code> (0–9) berasal
-                dari pencatatan skor observasi lapangan (3 titik paling akhir mencatat 0/belum
-                terkategori), bukan indeks satelit NDVI.
-              </li>
-              <li>
-                <strong>Fragmen 16 Record Intersect:</strong> Terdapat 16 baris karena Kel. Kota
-                Tinggi dan Kel. Rintis terpotong di tepi batas sehingga masing-masing membentuk 2
-                fragmen geometri.
-              </li>
-              <li>
-                <strong>Sifat Eksploratif:</strong> Pola korelasi suhu, vegetasi, dan jalan pada
-                sistem ini mendukung prioritas intervensi awal dan tidak mengklaim hubungan
-                sebab-akibat UHI secara tunggal.
-              </li>
-            </ol>
-          </aside>
+            <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border-hairline);">
+              <span style="font-size:12.5px;color:var(--ink-muted);">Catatan ilmiah: rata-rata suhu &amp; vegetasi merepresentasikan ${summary.pointCount} titik survei koridor jalan, bukan sensus suhu seluruh permukaan lahan.</span>
+              <button type="button" class="btn-tactile" id="home-bottom-analysis" style="padding:8px 16px;font-size:13px;">Buka Matriks Keputusan →</button>
+            </div>
+          </section>
         </div>
-      </section>
-    </div>
-  `;
 
-  container.querySelector('#home-cta-map')?.addEventListener('click', () => onNavigate('map'));
-  container.querySelector('#home-cta-analysis')?.addEventListener('click', () => onNavigate('analysis'));
+        <!-- RIGHT COLUMN: STICKY LIVE 3D DIORAMA STAGE -->
+        <aside class="home-sticky-stage-wrap" aria-label="Panggung Diorama 3D Pekanbaru">
+          <div id="home-3d-canvas-host" style="width:100%;height:100%;"></div>
+          <div class="glass-surface-strong home-stage-overlay">
+            <div>
+              <div style="font-size:11px;font-weight:700;color:var(--accent-deep);text-transform:uppercase;" id="home-stage-beat-tag">Overview 3D · Pekanbaru</div>
+              <div style="font-size:12.5px;font-weight:600;color:var(--ink-primary);" id="home-stage-caption">Maket ${summary.totalKelurahanCount} Kelurahan &amp; ${summary.pointCount} Pin Survei</div>
+            </div>
+            <span class="mono" style="font-size:11.5px;color:var(--ink-secondary);">101.45°E · 0.53°N</span>
+          </div>
+        </aside>
+      </div>
+    `;
+
+    stageHostEl = container.querySelector('#home-3d-canvas-host');
+    const beatTagEl = container.querySelector('#home-stage-beat-tag');
+    const captionEl = container.querySelector('#home-stage-caption');
+
+    if (hasWebGLSupport() && stageHostEl) {
+      storyDiorama = new Diorama3DMap({
+        container: stageHostEl,
+        storyMode: true,
+      });
+      storyDiorama.init(datasets, store.state.priorityRanked, {
+        kelurahanTheme: 'zona_panas',
+        diurnalHour: 10.5,
+      });
+      if (store.state.activeView !== 'home') {
+        storyDiorama.pause();
+      }
+    } else if (stageHostEl) {
+      stageHostEl.innerHTML = `
+        <div style="height:100%;display:grid;place-items:center;padding:28px;text-align:center;">
+          <div>
+            <div style="font-weight:700;font-size:16px;margin-bottom:6px;">Pratinjau Spasial Pekanbaru</div>
+            <p style="font-size:13px;color:var(--ink-secondary);margin:0;">Browser tidak mengaktifkan akselerasi WebGL 3D. Mode Peta 2D OpenLayers siap digunakan penuh pada tab Peta Interaktif.</p>
+          </div>
+        </div>
+      `;
+    }
+
+    const beatMeta = [
+      { tag: 'Overview 3D · Pekanbaru', cap: `Maket ${summary.totalKelurahanCount} Kelurahan & ${summary.pointCount} Pin Survei` },
+      { tag: 'Babak 01 · Zona UHI', cap: 'Kontras blok panas merah-oranye & kanopi hijau RTH' },
+      { tag: 'Babak 02 · 30 Titik Survei', cap: `Kluster pengukuran suhu (${summary.avgTemp}°C avg) & vegetasi` },
+      { tag: 'Babak 03 · Pipeline CRS', cap: 'Proyeksi EPSG:4326 → UTM 47N → EPSG:3857 → Local 3D' },
+    ];
+
+    const beatEls = Array.from(container.querySelectorAll('[data-beat]'));
+    observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.45) {
+            const idx = Number(entry.target.dataset.beat) || 0;
+            storyDiorama?.setStoryBeat(idx);
+            beatEls.forEach((el) => el.classList.toggle('is-current', el === entry.target));
+            if (beatTagEl) beatTagEl.textContent = beatMeta[idx]?.tag || beatMeta[0].tag;
+            if (captionEl) captionEl.textContent = beatMeta[idx]?.cap || beatMeta[0].cap;
+          }
+        }
+      },
+      { threshold: [0.45, 0.7] }
+    );
+    beatEls.forEach((el) => observer.observe(el));
+
+    container.querySelector('#home-cta-map')?.addEventListener('click', () => onNavigate('map'));
+    container.querySelector('#home-bottom-analysis')?.addEventListener('click', () => onNavigate('analysis'));
+    container.querySelector('#home-cta-methodology')?.addEventListener('click', () => {
+      container.querySelector('#beat-1')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+
+  function cleanupStoryResources() {
+    observer?.disconnect();
+    observer = null;
+    storyDiorama?.dispose();
+    storyDiorama = null;
+  }
+
+  store.subscribe((st, eventType) => {
+    if (eventType === 'datasets') {
+      render();
+    } else if (eventType === 'view') {
+      if (st.activeView === 'home') {
+        storyDiorama?.handleResize();
+        storyDiorama?.start();
+      } else {
+        storyDiorama?.pause();
+      }
+    }
+  });
+
+  render();
+
+  return {
+    render,
+    pause: () => storyDiorama?.pause(),
+    resume: () => {
+      storyDiorama?.handleResize();
+      storyDiorama?.start();
+    },
+    dispose: cleanupStoryResources,
+  };
 }

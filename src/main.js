@@ -1,231 +1,121 @@
-import './styles/main.css';
+import './design-system/components.css';
 import { loadAllSpatialData } from './services/dataService.js';
 import { getCurrentSession } from './services/supabaseClient.js';
 import { computeWeightedDecisionScores } from './analysis/spatialAnalysis.js';
-import { MapController } from './map/mapController.js';
-import { renderHomeView } from './components/homeView.js';
+import { enrichDatasetsWithTHI } from './design-system/cartography.js';
+import { createSpatialStore } from './store/spatialStore.js';
+import { createNarrativePreloader } from './components/glass-ui/preloader.js';
+import { mountFloatingNavbar } from './components/glass-ui/navbar.js';
+import { showToast } from './components/glass-ui/toast.js';
+import { mountHomeView } from './components/homeView.js';
+import { createMapWorkbench } from './components/mapWorkbench.js';
 import { renderAnalysisView } from './components/analysisView.js';
-import { formatFeaturePopupHtml, setupMapWorkbench } from './components/mapWorkbench.js';
 import { createInitialAdminState, renderAdminView } from './components/adminView.js';
 
-const appState = {
-  activeView: 'home',
-  pointMode: 'icon_thermal',
-  sizeMetric: 'Suhu_C',
-  kelurahanTheme: 'zona_panas',
-  roadThermalMode: false,
-  weights: { temp: 45, veg: 35, buffer: 20 },
-};
-
 async function bootstrap() {
+  const preloader = createNarrativePreloader();
+  const appShellEl = document.getElementById('app');
+  const navHostEl = document.getElementById('floating-navbar-root');
   const homeEl = document.getElementById('view-home');
+  const mapEl = document.getElementById('view-map');
   const analysisEl = document.getElementById('view-analysis');
   const adminEl = document.getElementById('view-admin');
-  const statusPill = document.getElementById('global-status-pill');
 
-  homeEl.innerHTML = `<div class="home-container"><p class="mono">Memuat dataset geospasial Pekanbaru...</p></div>`;
+  const store = createSpatialStore();
+  const adminState = createInitialAdminState();
 
   let datasets;
   let adminSession = null;
-  const adminState = createInitialAdminState();
+  let homeController = null;
+  let workbenchApi = null;
+
+  const navbar = mountFloatingNavbar(navHostEl, {
+    onNavigate: (viewName) => navigateTo(viewName),
+  });
+
+  function navigateTo(viewName, updateHash = true) {
+    const valid = ['home', 'map', 'analysis', 'admin'].includes(viewName) ? viewName : 'home';
+    appShellEl?.classList.toggle('is-map-view', valid === 'map');
+
+    if (updateHash && window.location.hash !== `#${valid}`) {
+      history.replaceState(null, '', `#${valid}`);
+    }
+
+    document.querySelectorAll('.view-section').forEach((el) => {
+      el.classList.toggle('is-active', el.id === `view-${valid}`);
+    });
+
+    navbar.setActive(valid);
+    store.setActiveView(valid);
+
+    if (valid !== 'map') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
 
   try {
-    [datasets, adminSession] = await Promise.all([
+    preloader.setStage(0); // Menghubungkan Supabase PostGIS...
+    const [rawDatasets, session] = await Promise.all([
       loadAllSpatialData(),
       getCurrentSession(),
     ]);
+    preloader.setStage(1); // Membangun Geometri 14 Kelurahan Pekanbaru...
+
+    datasets = enrichDatasetsWithTHI(rawDatasets);
+    adminSession = session;
+
+    preloader.setStage(2); // Memetakan 30 Titik Survei Mikroiklim...
+    const ranked = computeWeightedDecisionScores(datasets.surveyedKelurahanFeatures, store.state.weights);
+    store.setDatasets(datasets, ranked);
   } catch (err) {
+    preloader.finish();
     homeEl.innerHTML = `
-      <div class="home-container">
-        <div class="limitations-box" style="border-left-color:#C4492D;">
-          <h3>Gagal Memuat Data GeoJSON</h3>
-          <p>${err.message}</p>
+      <div class="page-shell-container">
+        <div class="ceramic-card alert-error" style="padding:20px;">
+          <h2 style="margin-bottom:6px;">Gagal Memuat Dataset Spasial</h2>
+          <p style="margin:0;">${err.message}</p>
         </div>
       </div>
     `;
     return;
   }
 
-  let priorityRanked = computeWeightedDecisionScores(datasets.surveyedKelurahanFeatures, appState.weights);
-  let workbenchApi = null;
-  let mapInitialized = false;
-
-  const hoverReadoutEl = document.getElementById('map-hover-readout');
-  const coordBarEl = document.getElementById('map-coord-bar');
-
-  function updateGlobalStatusPill() {
-    if (!statusPill) return;
-    const srcTag = datasets.dataSource === 'supabase' ? 'Supabase Live' : 'Pekanbaru Only';
-    statusPill.textContent = `${srcTag} · ${datasets.summary.pointCount} Titik · ${datasets.summary.totalKelurahanCount} Kel.`;
-  }
-
-  const mapCtrl = new MapController({
-    targetId: 'ol-map',
-    popupIds: {
-      container: 'ol-popup',
-      content: 'ol-popup-content',
-      closer: 'ol-popup-closer',
-    },
-    onFeatureSelect: (layerKey, props, anchorCoord) => {
-      if (!layerKey || !props) {
-        mapCtrl.closePopup();
-        return;
-      }
-      const html = formatFeaturePopupHtml(layerKey, props, datasets.summary);
-      mapCtrl.setPopupContent(html, anchorCoord);
-
-      if (layerKey === 'kelurahan' && workbenchApi) {
-        workbenchApi.executeSpatialQueryUI(props.kelurahan);
-      }
-    },
-    onHoverFeature: (layerKey, props) => {
-      if (!hoverReadoutEl || mapCtrl.interactionMode === 'pick_coord') {
-        return;
-      }
-      if (!layerKey || !props) {
-        hoverReadoutEl.textContent = 'Arahkan kursor ke kelurahan atau klik titik survei';
-        return;
-      }
-      if (layerKey === 'titik') {
-        hoverReadoutEl.textContent = `${props.Title} · ${props.Suhu_C}°C · Veg ${props.Vegetasi}/9 · ${props.BangunanNorm}`;
-      } else if (layerKey === 'kelurahan' || layerKey === 'spatialJoin') {
-        if (layerKey === 'kelurahan' && !props.has_survey) {
-          hoverReadoutEl.textContent = `${props.kelurahan} (${props.kecamatan}) · Belum ada titik survei (0 pt)`;
-        } else {
-          hoverReadoutEl.textContent = `${props.kelurahan} (${props.kecamatan}) · Avg ${Number(props.suhu_avg).toFixed(1)}°C · ${props.zona_panas}`;
-        }
-      } else if (layerKey === 'intersect') {
-        hoverReadoutEl.textContent = `Intersect: ${props.kelurahan} · ${Number(props.Luas_ha_1).toFixed(2)} ha`;
-      } else if (layerKey === 'jalan') {
-        hoverReadoutEl.textContent = `Ruas: ${props.name || props.Title} (${props.type || '-'})`;
-      } else {
-        hoverReadoutEl.textContent = props.nama_area || 'Kawasan';
-      }
-    },
-    onCoordMove: (lonLat, zoom) => {
-      if (!coordBarEl) return;
-      coordBarEl.textContent = `${lonLat[0].toFixed(4)}° E, ${lonLat[1].toFixed(4)}° N · Zoom ${zoom.toFixed(1)} · EPSG:3857`;
-    },
-    onCoordPick: (lonLat) => {
-      adminState.draft.longitude = lonLat[0].toFixed(6);
-      adminState.draft.latitude = lonLat[1].toFixed(6);
-      adminState.feedback = {
-        type: 'success',
-        text: `Koordinat diambil dari peta: ${adminState.draft.latitude}, ${adminState.draft.longitude}`,
-      };
-      if (hoverReadoutEl) {
-        hoverReadoutEl.textContent = 'Arahkan kursor ke kelurahan atau klik titik survei';
-      }
-      renderAdmin();
-      navigateTo('admin');
-    },
-  });
-
-  const appShellEl = document.getElementById('app');
-  const sidebarEl = document.getElementById('map-sidebar');
-  const legendEl = document.getElementById('map-legend');
-
-  function ensureMapReady() {
-    if (!mapInitialized) {
-      if (window.innerWidth <= 780) {
-        sidebarEl?.classList.add('is-collapsed');
-        legendEl?.classList.add('is-hidden');
-      }
-      mapCtrl.init(datasets, priorityRanked);
-      workbenchApi = setupMapWorkbench({
-        datasets,
-        mapCtrl,
-        state: appState,
-      });
-      mapInitialized = true;
-    } else {
-      mapCtrl.updateSize();
-    }
-  }
-
-  function navigateTo(viewName, updateHash = true) {
-    const valid = ['home', 'map', 'analysis', 'admin'].includes(viewName) ? viewName : 'home';
-    appState.activeView = valid;
-    appShellEl?.classList.toggle('is-map-view', valid === 'map');
-    if (updateHash && window.location.hash !== `#${valid}`) {
-      history.replaceState(null, '', `#${valid}`);
-    }
-    document.querySelectorAll('.view-section').forEach((el) => {
-      el.classList.toggle('is-active', el.id === `view-${valid}`);
-    });
-    document.querySelectorAll('.nav-tab').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.nav === valid);
-    });
-
-    if (valid === 'map') {
-      requestAnimationFrame(() => {
-        ensureMapReady();
-        mapCtrl.updateSize();
-      });
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }
-
-  function renderAllViews() {
-    updateGlobalStatusPill();
-    renderHomeView(homeEl, datasets, { onNavigate: navigateTo });
-    renderAnalysis();
-    renderAdmin();
-  }
+  navbar.updateTelemetry(datasets);
 
   function renderAnalysis() {
-    renderAnalysisView(analysisEl, datasets, appState, {
+    renderAnalysisView(analysisEl, store.state.datasets, store.state, {
       onWeightsChange: (updatedList) => {
-        priorityRanked = updatedList;
-        if (mapInitialized) {
-          mapCtrl.setPriorityList(priorityRanked);
-          workbenchApi?.updateLegend();
-        }
+        store.state.priorityRanked = updatedList;
+        store.emit('priority', { priorityRanked: updatedList });
       },
       onFocusKelurahanOnMap: (kelName, forceTheme) => {
         navigateTo('map');
         requestAnimationFrame(() => {
-          ensureMapReady();
-          if (forceTheme) {
-            workbenchApi?.setKelurahanThemeSelect(forceTheme);
-          }
-          if (kelName) {
-            workbenchApi?.executeSpatialQueryUI(kelName);
-          } else {
-            mapCtrl.resetExtent();
-          }
+          workbenchApi?.flyToKelurahan(kelName, forceTheme);
         });
       },
       onFocusPointOnMap: (fid) => {
         navigateTo('map');
         requestAnimationFrame(() => {
-          ensureMapReady();
-          mapCtrl.focusPoint(fid);
+          workbenchApi?.flyToPoint(fid);
         });
       },
     });
   }
 
   async function handleDataMutated() {
-    datasets = await loadAllSpatialData(true);
+    const freshRaw = await loadAllSpatialData(true);
+    datasets = enrichDatasetsWithTHI(freshRaw);
     adminSession = await getCurrentSession();
-    priorityRanked = computeWeightedDecisionScores(datasets.surveyedKelurahanFeatures, appState.weights);
-
-    if (mapInitialized) {
-      mapCtrl.reloadData(datasets, priorityRanked);
-      workbenchApi = setupMapWorkbench({
-        datasets,
-        mapCtrl,
-        state: appState,
-      });
-    }
-
-    renderAllViews();
+    const ranked = computeWeightedDecisionScores(datasets.surveyedKelurahanFeatures, store.state.weights);
+    store.setDatasets(datasets, ranked);
+    navbar.updateTelemetry(datasets);
+    renderAnalysis();
+    renderAdmin();
   }
 
   function renderAdmin() {
-    renderAdminView(adminEl, datasets, adminSession, adminState, {
+    renderAdminView(adminEl, store.state.datasets, adminSession, adminState, {
       onDataMutated: handleDataMutated,
       onSessionChanged: (nextSession) => {
         adminSession = nextSession;
@@ -234,70 +124,65 @@ async function bootstrap() {
       onPickCoordFromMap: () => {
         navigateTo('map');
         requestAnimationFrame(() => {
-          ensureMapReady();
-          mapCtrl.setInteractionMode('pick_coord');
-          if (hoverReadoutEl) {
-            hoverReadoutEl.textContent =
-              'Mode Pilih Koordinat: Klik lokasi pada peta Kota Pekanbaru untuk mengisi form admin';
-          }
+          workbenchApi?.activatePickCoordMode();
         });
       },
       onFocusPointOnMap: (fid) => {
         navigateTo('map');
         requestAnimationFrame(() => {
-          ensureMapReady();
-          mapCtrl.focusPoint(fid);
+          workbenchApi?.flyToPoint(fid);
         });
       },
     });
   }
 
-  renderAllViews();
-
-  // Top Navigation Bindings
-  document.querySelectorAll('[data-nav]').forEach((btn) => {
-    btn.addEventListener('click', () => navigateTo(btn.dataset.nav));
+  // Mount Views cleanly
+  homeController = mountHomeView(homeEl, store, {
+    onNavigate: navigateTo,
   });
 
-  // Sidebar Tab Bindings
-  document.querySelectorAll('.sidebar-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      const target = tab.dataset.panel;
-      document.querySelectorAll('.sidebar-tab').forEach((t) => t.classList.toggle('is-active', t === tab));
-      document.querySelectorAll('.sidebar-panel').forEach((p) => {
-        p.classList.toggle('is-active', p.id === `panel-${target}`);
-      });
-    });
+  workbenchApi = createMapWorkbench(mapEl, store, {
+    onCoordPickForAdmin: (lonLat) => {
+      adminState.draft.longitude = lonLat[0].toFixed(6);
+      adminState.draft.latitude = lonLat[1].toFixed(6);
+      adminState.feedback = {
+        type: 'success',
+        text: `Koordinat diambil dari peta: ${adminState.draft.latitude}, ${adminState.draft.longitude}`,
+      };
+      showToast(`Koordinat disalin: ${adminState.draft.latitude}, ${adminState.draft.longitude}`, 'success');
+      renderAdmin();
+      navigateTo('admin');
+    },
   });
 
-  // Map HUD Buttons
-  document.getElementById('btn-toggle-sidebar')?.addEventListener('click', () => {
-    sidebarEl?.classList.toggle('is-collapsed');
-    setTimeout(() => mapCtrl.updateSize(), 220);
-  });
+  renderAnalysis();
+  renderAdmin();
 
-  document.getElementById('btn-close-sidebar')?.addEventListener('click', () => {
-    sidebarEl?.classList.add('is-collapsed');
-    setTimeout(() => mapCtrl.updateSize(), 220);
-  });
-
-  document.getElementById('btn-reset-extent')?.addEventListener('click', () => {
-    mapCtrl.resetExtent();
-  });
-
-  document.getElementById('btn-toggle-legend')?.addEventListener('click', () => {
-    legendEl?.classList.toggle('is-hidden');
-  });
-
-  // Support optional URL hash navigation while defaulting to Home profile
+  // Handle initial route hash cleanly before releasing preloader
   const initialHash = window.location.hash.replace('#', '');
   if (['map', 'analysis', 'admin'].includes(initialHash)) {
     navigateTo(initialHash, false);
+  } else {
+    navigateTo('home', false);
   }
+
   window.addEventListener('hashchange', () => {
     const h = window.location.hash.replace('#', '') || 'home';
     navigateTo(h, false);
   });
+
+  // Finalize Narrative Preloader once initial DOM & 3D scene are mounted
+  preloader.setStage(3);
+  requestAnimationFrame(() => {
+    preloader.finish();
+  });
+
+  // Cleanup hook if hot-reloaded in dev
+  if (import.meta.hot) {
+    import.meta.hot.dispose(() => {
+      homeController?.dispose();
+    });
+  }
 }
 
 bootstrap();

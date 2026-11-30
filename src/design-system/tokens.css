@@ -1,0 +1,77 @@
+:root {
+  /* =========================================================================
+   * STUDIO & 3D ATMOSPHERE (Sunlit Daylight Studio & Architectural Clay)
+   * ========================================================================= */
+  --bg-studio-top: #eaf2f8;
+  --bg-studio-mid: #f5f7fa;
+  --bg-studio-warm: #fbf9f5;
+  --clay-base: #e8ecef;
+  --clay-surface: #ffffff;
+  --clay-unsurveyed: #e2e8f0;
+  --river-siak: #38bdf8;
+  --river-siak-highlight: #bae6fd;
+
+  /* =========================================================================
+   * APPLE LIQUID GLASS 2.0 SURFACES
+   * ========================================================================= */
+  --glass-bg: rgba(255, 255, 255, 0.74);
+  --glass-bg-strong: rgba(255, 255, 255, 0.88);
+  --glass-bg-subtle: rgba(255, 255, 255, 0.56);
+  --glass-blur: blur(22px) saturate(175%);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.92);
+  --glass-outline: rgba(15, 23, 42, 0.08);
+  --glass-shadow:
+    0 12px 32px -8px rgba(15, 23, 42, 0.1),
+    0 2px 6px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --glass-shadow-sm:
+    0 6px 18px -4px rgba(15, 23, 42, 0.08),
+    0 1px 3px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  /* =========================================================================
+   * PROJECTOR-SAFE TYPOGRAPHY INK & ACCENT
+   * ========================================================================= */
+  --ink-primary: #0f172a;
+  --ink-secondary: #475569;
+  --ink-muted: #64748b;
+  --accent-primary: #0284c7;
+  --accent-deep: #0369a1;
+  --accent-soft: rgba(2, 132, 199, 0.12);
+  --border-hairline: rgba(15, 23, 42, 0.09);
+
+  /* =========================================================================
+   * CONSISTENT CARTOGRAPHIC MICROCLIMATE SCALE (3D + 2D + Legend + Charts)
+   * ========================================================================= */
+  --zone-cool: #10b981;
+  --zone-cool-clay: #34d399;
+  --zone-cool-soft: #6ee7b7;
+  --zone-comfort: #eab308;
+  --zone-comfort-warm: #f59e0b;
+  --zone-comfort-clay: #fcd34d;
+  --zone-warm: #f97316;
+  --zone-warm-clay: #fb923c;
+  --zone-hot: #ef4444;
+  --zone-hot-clay: #f87171;
+  --zone-neutral: #94a3b8;
+
+  /* =========================================================================
+   * TYPOGRAPHY STACK
+   * ========================================================================= */
+  --font-display: 'Space Grotesk', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* =========================================================================
+   * SHAPE LANGUAGE & ORGANIC MOTION
+   * ========================================================================= */
+  --radius-panel: 22px;
+  --radius-bento: 18px;
+  --radius-pill: 9999px;
+  --radius-input: 12px;
+  --ease-organic: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Layout metrics */
+  --navbar-top: 12px;
+  --navbar-height: 58px;
+}

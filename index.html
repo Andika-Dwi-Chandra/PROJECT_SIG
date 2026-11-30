@@ -3,138 +3,41 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Atlas Mikroiklim Pekanbaru — Sistem Informasi Geografis (Kelompok 8)</title>
+    <title>Atlas Mikroiklim Pekanbaru — WebGIS 3D &amp; OpenLayers 10 (SIG Kelompok 8)</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@600;700&display=swap"
       rel="stylesheet"
     />
   </head>
   <body>
     <div id="app" class="app-shell">
-      <!-- Persistent Minimal Top Navigation -->
-      <header class="topbar">
-        <div class="topbar-left">
-          <button type="button" class="brand-btn" data-nav="home" aria-label="Beranda Atlas">
-            <svg class="brand-mark" viewBox="0 0 28 28" width="26" height="26" fill="none" aria-hidden="true">
-              <circle cx="14" cy="14" r="11.5" stroke="currentColor" stroke-width="1.4" />
-              <circle cx="14" cy="14" r="6" stroke="currentColor" stroke-width="1" stroke-dasharray="2.2 2" />
-              <path d="M14 1.5v4M14 22.5v4M1.5 14h4M22.5 14h4" stroke="currentColor" stroke-width="1.4" />
-              <circle cx="14" cy="14" r="2.2" fill="#C4492D" />
-            </svg>
-            <div class="brand-text">
-              <span class="brand-title">Atlas Mikroiklim Pekanbaru</span>
-              <span class="brand-sub">SIG Kelompok 8 · Politeknik Caltex Riau</span>
-            </div>
-          </button>
-        </div>
+      <!-- Floating Liquid Glass Pill Navigation -->
+      <div id="floating-navbar-root" class="floating-navbar-wrap"></div>
 
-        <nav class="topnav" aria-label="Navigasi Utama">
-          <button type="button" class="nav-tab is-active" data-nav="home">
-            Profil &amp; Metodologi
-          </button>
-          <button type="button" class="nav-tab" data-nav="map">
-            Peta Interaktif
-          </button>
-          <button type="button" class="nav-tab" data-nav="analysis">
-            Analisis &amp; Keputusan
-          </button>
-          <button type="button" class="nav-tab" data-nav="admin" id="nav-tab-admin">
-            Admin &amp; Database
-          </button>
-        </nav>
-
-        <div class="topbar-right">
-          <span class="crs-pill" id="global-status-pill">WGS 84 · 30 Titik · 14 Kel.</span>
-        </div>
-      </header>
-
-      <!-- VIEW 1: HOME / PROFILE (Default view, NOT map immediately) -->
+      <!-- TAB 1: PROFIL & METODOLOGI (PeachWeb 3D Scroll Storytelling) -->
       <main id="view-home" class="view-section is-active"></main>
 
-      <!-- VIEW 2: INTERACTIVE OPENLAYERS WORKBENCH -->
-      <section id="view-map" class="view-section map-workbench" aria-label="Peta Interaktif OpenLayers">
-        <aside id="map-sidebar" class="workbench-sidebar">
-          <div class="sidebar-header-bar">
-            <div class="sidebar-tabs" role="tablist">
-              <button type="button" class="sidebar-tab is-active" data-panel="filters" role="tab">
-                Filter Data
-              </button>
-              <button type="button" class="sidebar-tab" data-panel="layers" role="tab">
-                Layer &amp; Gaya
-              </button>
-            </div>
-            <button type="button" id="btn-close-sidebar" class="sidebar-close-btn" aria-label="Tutup Panel">
-              ×
-            </button>
-          </div>
+      <!-- TAB 2: PETA INTERAKTIF (Dual Engine: 3D Diorama + OpenLayers 10) -->
+      <section id="view-map" class="view-section" aria-label="Peta Interaktif 3D Diorama dan OpenLayers"></section>
 
-          <div class="sidebar-body">
-            <!-- Panel 1: Filter Data -->
-            <div id="panel-filters" class="sidebar-panel is-active"></div>
+      <!-- TAB 3: ANALISIS & KEPUTUSAN (Tactile Spatial Bento Dashboard) -->
+      <section id="view-analysis" class="view-section" aria-label="Analisis Spasial dan Dukungan Keputusan"></section>
 
-            <!-- Panel 2: Layer & Visualisasi -->
-            <div id="panel-layers" class="sidebar-panel"></div>
-          </div>
-        </aside>
+      <!-- TAB 4: ADMIN & DATABASE (Supabase PostGIS CRUD Workspace) -->
+      <section id="view-admin" class="view-section" aria-label="Dashboard Admin dan Database Supabase"></section>
 
-        <div class="map-stage">
-          <div id="ol-map" class="ol-map-canvas"></div>
-
-          <!-- Top-left Controls & Hover Readout -->
-          <div class="map-hud-topleft">
-            <button type="button" id="btn-toggle-sidebar" class="hud-btn" title="Buka/Tutup Panel Kontrol">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-              </svg>
-              <span>Panel</span>
-            </button>
-            <div id="map-hover-readout" class="hover-readout">
-              Arahkan kursor ke kelurahan atau klik titik survei
-            </div>
-          </div>
-
-          <!-- Top-right Quick Actions -->
-          <div class="map-hud-topright">
-            <button type="button" id="btn-reset-extent" class="hud-btn" title="Kembali ke cakupan Pekanbaru">
-              Reset Cakupan
-            </button>
-            <button type="button" id="btn-toggle-legend" class="hud-btn" title="Tampilkan/Sembunyikan Legenda">
-              Legenda
-            </button>
-          </div>
-
-          <!-- Bottom-left Coordinate Telemetry -->
-          <div id="map-coord-bar" class="coord-telemetry">
-            101.4520° E, 0.5320° N · Zoom 12.0 · EPSG:3857
-          </div>
-
-          <!-- Bottom-right Dynamic Cartographic Legend -->
-          <div id="map-legend" class="map-legend"></div>
-
-          <!-- OpenLayers Popup Overlay -->
-          <div id="ol-popup" class="ol-popup">
-            <button type="button" id="ol-popup-closer" class="ol-popup-closer" aria-label="Tutup popup">×</button>
-            <div id="ol-popup-content" class="ol-popup-content"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- VIEW 3: ANALISIS SPASIAL & KEPUTUSAN -->
-      <section id="view-analysis" class="view-section"></section>
-
-      <!-- VIEW 4: ADMIN LOGIN & CRUD DASHBOARD (SUPABASE) -->
-      <section id="view-admin" class="view-section"></section>
-
-      <!-- SHARED EDITORIAL FOOTER (hidden on full-bleed map view) -->
+      <!-- Shared Clean Studio Footer (hidden when full-bleed map tab is active) -->
       <footer class="site-footer">
         <div class="site-footer-inner">
-          <span><strong>Atlas Mikroiklim Kota Pekanbaru</strong> · Proyek SIG Kelompok 8 · Politeknik Caltex Riau</span>
-          <span class="mono">OpenLayers 10 · WGS 84 / UTM 47N · Supabase PostgreSQL/PostGIS</span>
+          <span><strong>Atlas Mikroiklim Kota Pekanbaru</strong> · SIG Kelompok 8 · Politeknik Caltex Riau</span>
+          <span class="mono">OpenLayers 10 · Three.js WebGL · WGS 84 / UTM 47N · Supabase PostGIS</span>
         </div>
       </footer>
     </div>
+
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
     <script type="module" src="./src/main.js"></script>
   </body>
