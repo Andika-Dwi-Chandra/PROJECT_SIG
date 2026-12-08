@@ -11,6 +11,7 @@ import { mountHomeView } from './components/homeView.js';
 import { createMapWorkbench } from './components/mapWorkbench.js';
 import { renderAnalysisView } from './components/analysisView.js';
 import { createInitialAdminState, renderAdminView } from './components/adminView.js';
+import { escapeHtml } from './utils/html.js';
 
 async function bootstrap() {
   const preloader = createNarrativePreloader();
@@ -31,6 +32,15 @@ async function bootstrap() {
 
   const navbar = mountFloatingNavbar(navHostEl, {
     onNavigate: (viewName) => navigateTo(viewName),
+    onSelectKelurahan: (kelName) => {
+      navigateTo('map');
+      requestAnimationFrame(() => {
+        workbenchApi?.flyToKelurahan(kelName);
+      });
+    },
+    onClearKelurahan: () => {
+      workbenchApi?.clearKelurahanSearch();
+    },
   });
 
   function navigateTo(viewName, updateHash = true) {
@@ -38,7 +48,7 @@ async function bootstrap() {
     appShellEl?.classList.toggle('is-map-view', valid === 'map');
 
     if (updateHash && window.location.hash !== `#${valid}`) {
-      history.replaceState(null, '', `#${valid}`);
+      history.pushState({ view: valid }, '', `#${valid}`);
     }
 
     document.querySelectorAll('.view-section').forEach((el) => {
@@ -49,7 +59,8 @@ async function bootstrap() {
     store.setActiveView(valid);
 
     if (valid !== 'map') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
     }
   }
 
@@ -71,16 +82,18 @@ async function bootstrap() {
     preloader.finish();
     homeEl.innerHTML = `
       <div class="page-shell-container">
-        <div class="ceramic-card alert-error" style="padding:20px;">
-          <h2 style="margin-bottom:6px;">Gagal Memuat Dataset Spasial</h2>
-          <p style="margin:0;">${err.message}</p>
+        <div class="ceramic-card alert-error" role="alert" style="padding:20px;">
+          <h1 style="font-size:20px;margin-bottom:6px;">Gagal Memuat Dataset Spasial</h1>
+          <p style="margin:0 0 12px;">${escapeHtml(err?.message || 'Terjadi kesalahan saat membaca file GeoJSON atau koneksi Supabase.')}</p>
+          <button type="button" class="btn-tactile" id="btn-retry-bootstrap">Muat Ulang Halaman</button>
         </div>
       </div>
     `;
+    homeEl.querySelector('#btn-retry-bootstrap')?.addEventListener('click', () => window.location.reload());
     return;
   }
 
-  navbar.updateTelemetry(datasets);
+  navbar.updateDatasets(datasets);
 
   function renderAnalysis() {
     renderAnalysisView(analysisEl, store.state.datasets, store.state, {
@@ -89,9 +102,16 @@ async function bootstrap() {
         store.emit('priority', { priorityRanked: updatedList });
       },
       onFocusKelurahanOnMap: (kelName, forceTheme) => {
+        navbar.setSearchValue(kelName || '');
         navigateTo('map');
         requestAnimationFrame(() => {
           workbenchApi?.flyToKelurahan(kelName, forceTheme);
+        });
+      },
+      onFocusKecamatanOnMap: (kecName) => {
+        navigateTo('map');
+        requestAnimationFrame(() => {
+          workbenchApi?.flyToKecamatan(kecName);
         });
       },
       onFocusPointOnMap: (fid) => {
@@ -109,7 +129,7 @@ async function bootstrap() {
     adminSession = await getCurrentSession();
     const ranked = computeWeightedDecisionScores(datasets.surveyedKelurahanFeatures, store.state.weights);
     store.setDatasets(datasets, ranked);
-    navbar.updateTelemetry(datasets);
+    navbar.updateDatasets(datasets);
     renderAnalysis();
     renderAdmin();
   }
@@ -166,10 +186,12 @@ async function bootstrap() {
     navigateTo('home', false);
   }
 
-  window.addEventListener('hashchange', () => {
+  const syncRouteFromHash = () => {
     const h = window.location.hash.replace('#', '') || 'home';
     navigateTo(h, false);
-  });
+  };
+  window.addEventListener('hashchange', syncRouteFromHash);
+  window.addEventListener('popstate', syncRouteFromHash);
 
   // Finalize Narrative Preloader once initial DOM & 3D scene are mounted
   preloader.setStage(3);

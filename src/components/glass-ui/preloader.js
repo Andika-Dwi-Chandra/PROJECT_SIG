@@ -1,8 +1,8 @@
 const PRELOADER_STAGES = [
-  { pct: 24, text: 'Menghubungkan Supabase PostGIS...' },
-  { pct: 54, text: 'Membangun Geometri 14 Kelurahan Pekanbaru...' },
-  { pct: 82, text: 'Memetakan 30 Titik Survei Mikroiklim...' },
-  { pct: 100, text: 'Menyalakan Simulasi Matahari...' },
+  { pct: 24, text: 'Menghubungkan Supabase PostGIS…' },
+  { pct: 54, text: 'Membangun Geometri Kelurahan Pekanbaru…' },
+  { pct: 82, text: 'Memetakan Titik Survei Mikroiklim…' },
+  { pct: 100, text: 'Menyiapkan Pencahayaan Studio 3D…' },
 ];
 
 export function createNarrativePreloader() {
@@ -45,7 +45,7 @@ export function createNarrativePreloader() {
   const setStage = (stageIndex, customText = null) => {
     if (dismissed) return;
     const item = PRELOADER_STAGES[Math.min(stageIndex, PRELOADER_STAGES.length - 1)] || PRELOADER_STAGES[0];
-    if (fillEl) fillEl.style.width = `${item.pct}%`;
+    if (fillEl) fillEl.style.transform = `scaleX(${(item.pct / 100).toFixed(2)})`;
     if (textEl) textEl.textContent = customText || item.text;
   };
 
@@ -53,7 +53,7 @@ export function createNarrativePreloader() {
     if (dismissed) return;
     dismissed = true;
     setStage(3);
-    if (fillEl) fillEl.style.width = '100%';
+    if (fillEl) fillEl.style.transform = 'scaleX(1)';
     requestAnimationFrame(() => {
       root.classList.add('is-done');
       setTimeout(() => {

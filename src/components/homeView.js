@@ -1,8 +1,10 @@
 import { Diorama3DMap, hasWebGLSupport } from './three/diorama3d.js';
+import { mountDotFieldBackground } from './glass-ui/dotFieldBg.js';
 import { escapeHtml } from '../utils/html.js';
 
 export function mountHomeView(container, store, { onNavigate }) {
   let storyDiorama = null;
+  let dotFieldCtrl = null;
   let observer = null;
   let stageHostEl = null;
 
@@ -25,17 +27,30 @@ export function mountHomeView(container, store, { onNavigate }) {
     cleanupStoryResources();
 
     container.innerHTML = `
+      <div class="home-dot-field-layer" aria-hidden="true">
+        <canvas id="home-dot-field-canvas" class="home-dot-field-canvas"></canvas>
+      </div>
       <div class="home-story-layout">
-        <!-- LEFT COLUMN: EDITORIAL SCROLL STORYTELLING -->
+        <!-- LEFT COLUMN: OPEN EDITORIAL SCROLL MONOGRAPH (ZERO CARD SOUP) -->
         <div class="home-story-column">
           <!-- HERO ABOVE THE FOLD -->
           <section class="home-hero-block" id="beat-hero" data-beat="0">
-            <div>
-              <span class="eyebrow">SISTEM INFORMASI GEOGRAFIS · POLITEKNIK CALTEX RIAU</span>
+            <div class="hero-meta-line">
+              <span class="hero-meta-org">Politeknik Caltex Riau · SIG Kelompok 8</span>
+              <span class="hero-meta-sep" aria-hidden="true">/</span>
+              <span class="hero-meta-date" title="Periode pengambilan data survei lapangan">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="2" y="3.2" width="12" height="10.8" rx="2" stroke="currentColor" stroke-width="1.5"/>
+                  <path d="M5 1.8v2.6M11 1.8v2.6M2 6.8h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+                <span>Survei <strong>${escapeHtml(summary.surveyDateRange || '-')}</strong></span>
+              </span>
             </div>
+
             <h1 class="hero-headline">
               Membaca Detak Mikroiklim Pekanbaru dalam Ruang 3D.
             </h1>
+
             <p class="hero-subheadline">
               Atlas WebGIS interaktif yang memadukan <strong>Diorama Arsitektur Three.js</strong> dan
               presisi kartografis <strong>OpenLayers 10</strong> untuk memetakan
@@ -50,164 +65,203 @@ export function mountHomeView(container, store, { onNavigate }) {
                 <span>Jelajahi Peta 3D &amp; 2D</span>
                 <span aria-hidden="true">→</span>
               </button>
-              <button type="button" class="btn-tactile-secondary" id="home-cta-methodology">
+              <button type="button" class="btn-editorial-ghost" id="home-cta-methodology">
                 <span>Pelajari Metodologi</span>
                 <span aria-hidden="true">↓</span>
               </button>
             </div>
 
-            <div class="hero-floating-stats">
-              <div class="glass-surface-strong stat-pill-card">
-                <div class="stat-pill-label">Suhu Rata-rata Live</div>
-                <div class="stat-pill-value" style="color:var(--zone-warm);">${summary.avgTemp}°C</div>
-                <div style="font-size:11px;color:var(--ink-muted);">Rentang ${summary.minTemp}–${summary.maxTemp}°C</div>
+            <div class="hero-metric-strip" aria-label="Ringkasan Data Survei">
+              <div class="hero-metric-cell">
+                <div class="hero-metric-label">${datasets.dataSource === 'supabase' ? 'Suhu Rata-rata Live' : 'Suhu Rata-rata Survei'}</div>
+                <div class="hero-metric-val" style="color:#c2410c;">${summary.avgTemp}°C</div>
+                <div class="hero-metric-sub">Rentang ${summary.minTemp}–${summary.maxTemp}°C</div>
               </div>
-              <div class="glass-surface-strong stat-pill-card">
-                <div class="stat-pill-label">Cakupan Wilayah</div>
-                <div class="stat-pill-value" style="color:var(--accent-deep);">${summary.kelurahanCount} <span style="font-size:13px;font-weight:500;color:var(--ink-muted);">/ ${summary.totalKelurahanCount} Kel.</span></div>
-                <div style="font-size:11px;color:var(--ink-muted);">Batas utuh Pekanbaru</div>
+              <div class="hero-metric-cell">
+                <div class="hero-metric-label">Cakupan Wilayah</div>
+                <div class="hero-metric-val" style="color:var(--accent-deep);">${summary.kelurahanCount}<span class="hero-metric-unit"> / ${summary.totalKelurahanCount} Kel.</span></div>
+                <div class="hero-metric-sub">${summary.surveyedKecamatanCount} / ${summary.totalKecamatanCount} kecamatan disurvei</div>
               </div>
-              <div class="glass-surface-strong stat-pill-card">
-                <div class="stat-pill-label">Titik Survei Aktif</div>
-                <div class="stat-pill-value" style="color:var(--zone-cool);">${summary.pointCount} <span style="font-size:13px;font-weight:500;color:var(--ink-muted);">Titik</span></div>
-                <div style="font-size:11px;color:var(--ink-muted);">${datasets.dataSource === 'supabase' ? 'Supabase PostGIS' : 'GeoJSON Lokal'}</div>
+              <div class="hero-metric-cell">
+                <div class="hero-metric-label">Titik Survei Aktif</div>
+                <div class="hero-metric-val" style="color:#047857;">${summary.pointCount}<span class="hero-metric-unit"> Titik</span></div>
+                <div class="hero-metric-sub">${datasets.dataSource === 'supabase' ? 'Supabase PostGIS' : 'GeoJSON Lokal'}</div>
+              </div>
+            </div>
+
+            <div class="hero-schedule-line" aria-label="Jadwal Tanggal Survei Lapangan">
+              <span class="hero-schedule-title">Observasi ${(summary.surveyDateBreakdown || []).length} Hari</span>
+              <div class="hero-schedule-items">
+                ${(summary.surveyDateBreakdown || [])
+                  .map(
+                    (d) => `
+                  <span class="hero-schedule-entry">
+                    <span class="mono" style="font-weight:600;color:var(--ink-primary);">${escapeHtml(d.label)}</span>
+                    <span class="mono" style="color:var(--ink-muted);">(${d.count} titik)</span>
+                  </span>
+                `
+                  )
+                  .join('<span class="hero-schedule-dot" aria-hidden="true">·</span>')}
               </div>
             </div>
           </section>
 
           <!-- BABAK 1: URBAN HEAT ISLAND CONTRAST -->
-          <section class="ceramic-card story-beat-section is-current" id="beat-1" data-beat="1">
-            <span class="eyebrow">BABAK 01 · FENOMENA URBAN HEAT ISLAND</span>
-            <h2 style="font-size:24px;margin:10px 0 8px;">Kontras Zona Panas &amp; Ruang Terbuka Hijau</h2>
-            <p style="font-size:14.5px;color:var(--ink-secondary);margin:0 0 14px;">
+          <section class="story-chapter" id="beat-1" data-beat="1">
+            <h2 class="chapter-heading">Kontras Zona Panas &amp; Ruang Terbuka Hijau</h2>
+            <p class="chapter-lead">
               Koridor jalan perdagangan dan permukiman padat di pusat kota cenderung menyimpan energi panas
               lebih tinggi dibanding kawasan berkanopi vegetasi rapat di pinggiran maupun koridor teduh.
               Sungai Siak menjadi penanda orientasi geografis utama yang membelah kawasan utara dan selatan.
             </p>
 
-            <div style="font-size:12px;font-weight:600;color:var(--ink-secondary);margin-bottom:6px;">
-              Distribusi ${totalSurveyed} Kelurahan Tersurvei
-            </div>
-            <div style="display:flex;height:12px;border-radius:999px;overflow:hidden;gap:2px;margin-bottom:10px;">
-              <div style="width:${pctTinggi}%;background:var(--zone-hot);" title="Zona Panas Tinggi: ${zoneCounts.tinggi}"></div>
-              <div style="width:${pctSedang}%;background:var(--zone-warm);" title="Zona Panas Sedang: ${zoneCounts.sedang}"></div>
-              <div style="width:${pctSejuk}%;background:var(--zone-cool);" title="Zona Sejuk: ${zoneCounts.sejuk}"></div>
-            </div>
-            <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;">
-              <span><i class="dot" style="background:var(--zone-hot);margin-right:5px;"></i>Panas Tinggi: <strong>${zoneCounts.tinggi}</strong></span>
-              <span><i class="dot" style="background:var(--zone-warm);margin-right:5px;"></i>Panas Sedang: <strong>${zoneCounts.sedang}</strong></span>
-              <span><i class="dot" style="background:var(--zone-cool);margin-right:5px;"></i>Sejuk: <strong>${zoneCounts.sejuk}</strong></span>
+            <div class="uhi-distribution-block">
+              <div class="uhi-dist-meta">
+                <span>Distribusi ${totalSurveyed} Kelurahan Tersurvei</span>
+                <span class="mono">${zoneCounts.tinggi} Tinggi · ${zoneCounts.sedang} Sedang · ${zoneCounts.sejuk} Sejuk</span>
+              </div>
+              <div class="uhi-dist-bar">
+                <div style="width:${pctTinggi}%;background:var(--zone-hot);" title="Zona Panas Tinggi: ${zoneCounts.tinggi}"></div>
+                <div style="width:${pctSedang}%;background:var(--zone-warm);" title="Zona Panas Sedang: ${zoneCounts.sedang}"></div>
+                <div style="width:${pctSejuk}%;background:var(--zone-cool);" title="Zona Sejuk: ${zoneCounts.sejuk}"></div>
+              </div>
+              <div class="uhi-dist-legend">
+                <span><span class="dot" aria-hidden="true" style="background:var(--zone-hot);"></span>Panas Tinggi: <strong class="mono">${zoneCounts.tinggi}</strong></span>
+                <span><span class="dot" aria-hidden="true" style="background:var(--zone-warm);"></span>Panas Sedang: <strong class="mono">${zoneCounts.sedang}</strong></span>
+                <span><span class="dot" aria-hidden="true" style="background:var(--zone-cool);"></span>Sejuk: <strong class="mono">${zoneCounts.sejuk}</strong></span>
+              </div>
             </div>
           </section>
 
           <!-- BABAK 2: 30 TITIK SURVEI & PARAMETER MIKROIKLIM -->
-          <section class="ceramic-card story-beat-section" id="beat-2" data-beat="2">
-            <span class="eyebrow">BABAK 02 · SURVEI ${summary.pointCount} TITIK &amp; PARAMETER</span>
-            <h2 style="font-size:24px;margin:10px 0 8px;">Empat Parameter Pengamatan Lapangan</h2>
-            <p style="font-size:14.5px;color:var(--ink-secondary);margin:0 0 14px;">
+          <section class="story-chapter" id="beat-2" data-beat="2">
+            <h2 class="chapter-heading">Empat Parameter Pengamatan Lapangan</h2>
+            <p class="chapter-lead">
               Setiap titik diukur di sepanjang ${summary.roadTotalKm} km ruas jalan survei dengan
               atribut lingkungan sekitar untuk analisis overlay koridor penyangga 50 meter.
             </p>
 
-            <div class="crs-pipeline-grid">
-              <div class="crs-card">
-                <div style="font-size:11.5px;font-weight:700;color:var(--zone-hot);">SUHU UDARA (°C)</div>
-                <div class="mono" style="font-size:18px;font-weight:700;margin:4px 0;">${summary.minTemp}–${summary.maxTemp}°C</div>
-                <div style="font-size:12px;color:var(--ink-secondary);">Rata-rata kota <strong>${summary.avgTemp}°C</strong>. Menentukan intensitas stres termal jalan.</div>
+            <dl class="spec-ledger">
+              <div class="spec-ledger-item">
+                <dt class="spec-label" style="color:#b91c1c;">Suhu Udara (°C)</dt>
+                <dd class="spec-value mono">${summary.minTemp}–${summary.maxTemp}°C</dd>
+                <dd class="spec-desc">Rata-rata kota <strong>${summary.avgTemp}°C</strong>. Menentukan intensitas stres termal koridor jalan.</dd>
               </div>
-              <div class="crs-card">
-                <div style="font-size:11.5px;font-weight:700;color:var(--accent-deep);">KELEMBAPAN RELATIF (%)</div>
-                <div class="mono" style="font-size:18px;font-weight:700;margin:4px 0;">${summary.avgHum}% avg</div>
-                <div style="font-size:12px;color:var(--ink-secondary);">Pengukuran valid mengecualikan titik tanpa pembacaan RH (0%).</div>
+              <div class="spec-ledger-item">
+                <dt class="spec-label" style="color:var(--accent-deep);">Kelembapan Relatif (%)</dt>
+                <dd class="spec-value mono">${summary.avgHum}% avg</dd>
+                <dd class="spec-desc">Pengukuran valid mengecualikan titik tanpa pembacaan RH (0%).</dd>
               </div>
-              <div class="crs-card">
-                <div style="font-size:11.5px;font-weight:700;color:var(--zone-cool);">VEGETASI / RTH (0–9)</div>
-                <div class="mono" style="font-size:18px;font-weight:700;margin:4px 0;">${summary.avgVeg} / 9</div>
-                <div style="font-size:12px;color:var(--ink-secondary);">Skor kerapatan kanopi &amp; penghijauan tepi jalan hasil observasi primer.</div>
+              <div class="spec-ledger-item">
+                <dt class="spec-label" style="color:#047857;">Vegetasi / RTH (0–9)</dt>
+                <dd class="spec-value mono">${summary.avgVeg} / 9</dd>
+                <dd class="spec-desc">Skor kerapatan kanopi &amp; penghijauan tepi jalan hasil observasi primer.</dd>
               </div>
-              <div class="crs-card">
-                <div style="font-size:11.5px;font-weight:700;color:var(--zone-warm);">INDEKS KENYAMANAN (THI)</div>
-                <div class="mono" style="font-size:18px;font-weight:700;margin:4px 0;">${summary.avgThi ?? '-'} °C</div>
-                <div style="font-size:12px;color:var(--ink-secondary);">Dihitung dinamis (Thom Index) dari suhu &amp; kelembapan valid tanpa mengubah DB.</div>
+              <div class="spec-ledger-item">
+                <dt class="spec-label" style="color:#c2410c;">Indeks Kenyamanan (THI)</dt>
+                <dd class="spec-value mono">${summary.avgThi ?? '-'} °C</dd>
+                <dd class="spec-desc">Dihitung dinamis (Thom Index) dari suhu &amp; kelembapan valid tanpa mengubah DB.</dd>
               </div>
-            </div>
+            </dl>
           </section>
 
           <!-- BABAK 3: ARSITEKTUR SPASIAL & PIPELINE CRS -->
-          <section class="ceramic-card story-beat-section" id="beat-3" data-beat="3">
-            <span class="eyebrow">BABAK 03 · PIPELINE ARSITEKTUR SPASIAL &amp; CRS</span>
-            <h2 style="font-size:24px;margin:10px 0 8px;">Pipeline Proyeksi &amp; Integrasi Database</h2>
-            <p style="font-size:14.5px;color:var(--ink-secondary);margin:0 0 12px;">
+          <section class="story-chapter" id="beat-3" data-beat="3">
+            <h2 class="chapter-heading">Pipeline Proyeksi &amp; Integrasi Database</h2>
+            <p class="chapter-lead">
               Menjaga konsistensi koordinat mulai dari penyimpanan PostGIS, perhitungan luas/jarak metrik UTM,
               hingga rendering 2D OpenLayers dan diorama metrik 3D:
             </p>
 
-            <div class="crs-pipeline-grid">
-              <div class="crs-card">
-                <div class="mono" style="font-size:12px;font-weight:700;color:var(--accent-deep);">EPSG:4326 (WGS 84)</div>
-                <p style="font-size:12.5px;color:var(--ink-secondary);margin:6px 0 0;">
-                  Penyimpanan koordinat geografis mentah dan kolom <code>geometry(Point, 4326)</code> di Supabase PostgreSQL/PostGIS.
-                </p>
-              </div>
-              <div class="crs-card">
-                <div class="mono" style="font-size:12px;font-weight:700;color:var(--zone-cool);">EPSG:32647 (UTM Zone 47N)</div>
-                <p style="font-size:12.5px;color:var(--ink-secondary);margin:6px 0 0;">
-                  Perhitungan metrik akurat untuk luas kelurahan (<code>luas_ha</code>), Buffer jalan <strong>50 m</strong>, dan 16 fragmen Intersect (<code>${summary.totalBufferIntersectHa} ha</code>).
-                </p>
-              </div>
-              <div class="crs-card">
-                <div class="mono" style="font-size:12px;font-weight:700;color:var(--zone-warm);">EPSG:3857 (Web Mercator)</div>
-                <p style="font-size:12.5px;color:var(--ink-secondary);margin:6px 0 0;">
-                  Proyeksi rendering tile peta web dan interaksi 10 layer vektor pada <strong>OpenLayers 10</strong>.
-                </p>
-              </div>
-              <div class="crs-card">
-                <div class="mono" style="font-size:12px;font-weight:700;color:var(--ink-primary);">Local Metric 3D Projection</div>
-                <p style="font-size:12.5px;color:var(--ink-secondary);margin:6px 0 0;">
-                  Transformasi terpusat di <code>(101.4520° E, 0.5320° N)</code> dengan koreksi <code>cos(lat)</code> untuk ekstrusi 3D bebas distorsi.
-                </p>
-              </div>
-            </div>
+            <ol class="crs-steps-list">
+              <li class="crs-step-row">
+                <span class="crs-step-code mono" style="color:var(--accent-deep);">EPSG:4326</span>
+                <div class="crs-step-body">
+                  <strong>WGS 84 — Penyimpanan Geografis</strong>
+                  <p>Koordinat mentah dan kolom <code>geometry(Point, 4326)</code> di Supabase PostgreSQL/PostGIS.</p>
+                </div>
+              </li>
+              <li class="crs-step-row">
+                <span class="crs-step-code mono" style="color:#047857;">EPSG:32647</span>
+                <div class="crs-step-body">
+                  <strong>UTM Zone 47N — Kalkulasi Metrik</strong>
+                  <p>Luas kelurahan (<code>luas_ha</code>), Buffer jalan <strong>50 m</strong>, dan 16 fragmen Intersect (<code>${summary.totalBufferIntersectHa} ha</code>).</p>
+                </div>
+              </li>
+              <li class="crs-step-row">
+                <span class="crs-step-code mono" style="color:#c2410c;">EPSG:3857</span>
+                <div class="crs-step-body">
+                  <strong>Web Mercator — Kartografi 2D</strong>
+                  <p>Rendering tile peta web dan interaksi 10 layer vektor pada <strong>OpenLayers 10</strong>.</p>
+                </div>
+              </li>
+              <li class="crs-step-row">
+                <span class="crs-step-code mono" style="color:var(--ink-primary);">Local 3D</span>
+                <div class="crs-step-body">
+                  <strong>Local Metric 3D Projection</strong>
+                  <p>Transformasi terpusat di <code>(101.4520° E, 0.5320° N)</code> dengan koreksi <code>cos(lat)</code> untuk ekstrusi 3D bebas distorsi.</p>
+                </div>
+              </li>
+            </ol>
           </section>
 
           <!-- TIM & STACK TEKNOLOGI -->
-          <section class="ceramic-card story-beat-section">
-            <span class="eyebrow">ARSITEKTUR &amp; TIM PENGEMBANG</span>
-            <h2 style="font-size:21px;margin:10px 0 12px;">Kelompok 8 — Sistem Informasi Geografis (PCR)</h2>
-            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;">
-              <div class="crs-card">
-                <div style="font-weight:700;font-size:13px;">OpenLayers 10.2</div>
-                <div style="font-size:12px;color:var(--ink-secondary);margin-top:3px;">Kartografi 2D presisi, ScaleLine, overlay Intersect, &amp; Spatial Query.</div>
+          <section class="story-chapter story-chapter-closing">
+            <h2 class="chapter-heading" style="font-size:22px;">Kelompok 8 — Sistem Informasi Geografis (PCR)</h2>
+            <div class="stack-index-grid">
+              <div class="stack-index-col">
+                <strong>OpenLayers 10.2</strong>
+                <p>Kartografi 2D presisi, ScaleLine, overlay Intersect, &amp; Spatial Query.</p>
               </div>
-              <div class="crs-card">
-                <div style="font-weight:700;font-size:13px;">Three.js WebGL</div>
-                <div style="font-size:12px;color:var(--ink-secondary);margin-top:3px;">Diorama maket clay, pencahayaan studio alami, &amp; instanced RTH.</div>
+              <div class="stack-index-col">
+                <strong>Three.js WebGL</strong>
+                <p>Diorama maket clay, pencahayaan studio alami, &amp; instanced RTH.</p>
               </div>
-              <div class="crs-card">
-                <div style="font-weight:700;font-size:13px;">Supabase PostGIS</div>
-                <div style="font-size:12px;color:var(--ink-secondary);margin-top:3px;">Autentikasi Admin, RLS policy, dan sinkronisasi CRUD real-time.</div>
+              <div class="stack-index-col">
+                <strong>Supabase PostGIS</strong>
+                <p>Autentikasi Admin, RLS policy, dan sinkronisasi CRUD real-time.</p>
               </div>
             </div>
-            <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border-hairline);">
-              <span style="font-size:12.5px;color:var(--ink-muted);">Catatan ilmiah: rata-rata suhu &amp; vegetasi merepresentasikan ${summary.pointCount} titik survei koridor jalan, bukan sensus suhu seluruh permukaan lahan.</span>
-              <button type="button" class="btn-tactile" id="home-bottom-analysis" style="padding:8px 16px;font-size:13px;">Buka Matriks Keputusan →</button>
+            <div class="chapter-closing-row">
+              <span class="chapter-footnote">Catatan ilmiah: rata-rata suhu &amp; vegetasi merepresentasikan ${summary.pointCount} titik survei koridor jalan, bukan sensus suhu seluruh permukaan lahan.</span>
+              <button type="button" class="btn-tactile" id="home-bottom-analysis" style="padding:9px 18px;font-size:13px;">Buka Matriks Keputusan →</button>
             </div>
           </section>
         </div>
 
-        <!-- RIGHT COLUMN: STICKY LIVE 3D DIORAMA STAGE -->
+        <!-- RIGHT COLUMN: SEAMLESS BORDERLESS FLOATING 3D DIORAMA (MERGED INTO PAGE) -->
         <aside class="home-sticky-stage-wrap" aria-label="Panggung Diorama 3D Pekanbaru">
-          <div id="home-3d-canvas-host" style="width:100%;height:100%;"></div>
-          <div class="glass-surface-strong home-stage-overlay">
-            <div>
-              <div style="font-size:11px;font-weight:700;color:var(--accent-deep);text-transform:uppercase;" id="home-stage-beat-tag">Overview 3D · Pekanbaru</div>
-              <div style="font-size:12.5px;font-weight:600;color:var(--ink-primary);" id="home-stage-caption">Maket ${summary.totalKelurahanCount} Kelurahan &amp; ${summary.pointCount} Pin Survei</div>
+          <div id="home-3d-canvas-host" class="home-3d-canvas-host"></div>
+          <div class="home-stage-caption-line">
+            <div class="home-stage-caption-left">
+              <div class="home-stage-dots" id="home-stage-dots" aria-hidden="true">
+                <span class="stage-dot is-active" data-dot="0"></span>
+                <span class="stage-dot" data-dot="1"></span>
+                <span class="stage-dot" data-dot="2"></span>
+                <span class="stage-dot" data-dot="3"></span>
+              </div>
+              <div style="min-width:0;">
+                <div class="home-stage-beat-tag" id="home-stage-beat-tag">Overview 3D · Pekanbaru</div>
+                <div class="home-stage-caption-text" id="home-stage-caption">Maket ${summary.totalKelurahanCount} Kelurahan &amp; ${summary.pointCount} Pin Survei</div>
+              </div>
             </div>
-            <span class="mono" style="font-size:11.5px;color:var(--ink-secondary);">101.45°E · 0.53°N</span>
+            <span class="mono home-stage-coord">101.45°E · 0.53°N</span>
           </div>
         </aside>
       </div>
     `;
+
+    const dotCanvasEl = container.querySelector('#home-dot-field-canvas');
+    dotFieldCtrl = mountDotFieldBackground({
+      hostEl: container,
+      canvasEl: dotCanvasEl,
+      spacing: 17,
+      interactive: true,
+      seed: 7,
+    });
+    if (store.state.activeView !== 'home') {
+      dotFieldCtrl.setActive(false);
+    }
 
     stageHostEl = container.querySelector('#home-3d-canvas-host');
     const beatTagEl = container.querySelector('#home-stage-beat-tag');
@@ -244,26 +298,48 @@ export function mountHomeView(container, store, { onNavigate }) {
     ];
 
     const beatEls = Array.from(container.querySelectorAll('[data-beat]'));
+    const stageDots = Array.from(container.querySelectorAll('#home-stage-dots .stage-dot'));
+    const visibleRatios = new Map();
+
+    const applyActiveBeat = (idx) => {
+      storyDiorama?.setStoryBeat(idx);
+      beatEls.forEach((el) => el.classList.toggle('is-current', Number(el.dataset.beat) === idx));
+      stageDots.forEach((dot) => dot.classList.toggle('is-active', Number(dot.dataset.dot) === idx));
+      if (beatTagEl) beatTagEl.textContent = beatMeta[idx]?.tag || beatMeta[0].tag;
+      if (captionEl) captionEl.textContent = beatMeta[idx]?.cap || beatMeta[0].cap;
+    };
+
     observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting && entry.intersectionRatio >= 0.45) {
-            const idx = Number(entry.target.dataset.beat) || 0;
-            storyDiorama?.setStoryBeat(idx);
-            beatEls.forEach((el) => el.classList.toggle('is-current', el === entry.target));
-            if (beatTagEl) beatTagEl.textContent = beatMeta[idx]?.tag || beatMeta[0].tag;
-            if (captionEl) captionEl.textContent = beatMeta[idx]?.cap || beatMeta[0].cap;
+          visibleRatios.set(entry.target, entry.isIntersecting ? entry.intersectionRatio : 0);
+        }
+        if (window.scrollY < 100) {
+          applyActiveBeat(0);
+          return;
+        }
+        let bestEl = null;
+        let bestRatio = 0;
+        for (const [el, ratio] of visibleRatios.entries()) {
+          if (ratio > bestRatio) {
+            bestRatio = ratio;
+            bestEl = el;
           }
         }
+        if (bestEl && bestRatio >= 0.28) {
+          applyActiveBeat(Number(bestEl.dataset.beat) || 0);
+        }
       },
-      { threshold: [0.45, 0.7] }
+      { threshold: [0, 0.25, 0.45, 0.7] }
     );
     beatEls.forEach((el) => observer.observe(el));
+    applyActiveBeat(0);
 
     container.querySelector('#home-cta-map')?.addEventListener('click', () => onNavigate('map'));
     container.querySelector('#home-bottom-analysis')?.addEventListener('click', () => onNavigate('analysis'));
     container.querySelector('#home-cta-methodology')?.addEventListener('click', () => {
-      container.querySelector('#beat-1')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      container.querySelector('#beat-1')?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
     });
   }
 
@@ -272,6 +348,8 @@ export function mountHomeView(container, store, { onNavigate }) {
     observer = null;
     storyDiorama?.dispose();
     storyDiorama = null;
+    dotFieldCtrl?.dispose();
+    dotFieldCtrl = null;
   }
 
   store.subscribe((st, eventType) => {
@@ -279,9 +357,11 @@ export function mountHomeView(container, store, { onNavigate }) {
       render();
     } else if (eventType === 'view') {
       if (st.activeView === 'home') {
+        dotFieldCtrl?.setActive(true);
         storyDiorama?.handleResize();
         storyDiorama?.start();
       } else {
+        dotFieldCtrl?.setActive(false);
         storyDiorama?.pause();
       }
     }
@@ -291,8 +371,12 @@ export function mountHomeView(container, store, { onNavigate }) {
 
   return {
     render,
-    pause: () => storyDiorama?.pause(),
+    pause: () => {
+      dotFieldCtrl?.setActive(false);
+      storyDiorama?.pause();
+    },
     resume: () => {
+      dotFieldCtrl?.setActive(true);
       storyDiorama?.handleResize();
       storyDiorama?.start();
     },

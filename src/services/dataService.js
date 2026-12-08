@@ -246,17 +246,185 @@ function buildEnrichedDataset(assets, titik, meta) {
       kecamatan: f.properties.kecamatan,
       hasSurvey: Boolean(f.properties.has_survey),
       pointCount: Number(f.properties.jml_titik) || 0,
+      suhu_avg: f.properties.suhu_avg != null ? Number(f.properties.suhu_avg) : null,
+      zona_panas: f.properties.zona_panas || 'Belum Disurvei',
     }))
     .sort((a, b) => {
       if (a.hasSurvey !== b.hasSurvey) return a.hasSurvey ? -1 : 1;
       return a.name.localeCompare(b.name);
     });
 
+  // Extract unique survey dates dynamically from Date_Creat
+  const dateCountMap = new Map();
+  for (const pt of titik.features) {
+    const raw = String(pt.properties.Date_Creat || '').trim();
+    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) {
+      const iso = `${m[1]}-${m[2]}-${m[3]}`;
+      dateCountMap.set(iso, (dateCountMap.get(iso) || 0) + 1);
+    }
+  }
+  const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const MONTHS_FULL = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const fmtDate = (iso, full = false) => {
+    const [y, mo, d] = iso.split('-').map(Number);
+    return `${d} ${(full ? MONTHS_FULL : MONTHS_SHORT)[mo - 1]} ${y}`;
+  };
+  const sortedDateIsos = Array.from(dateCountMap.keys()).sort();
+  const surveyDateBreakdown = sortedDateIsos.map((iso) => ({
+    iso,
+    label: fmtDate(iso, true),
+    shortLabel: fmtDate(iso, false),
+    count: dateCountMap.get(iso),
+  }));
+
+  let surveyDateRange = '-';
+  if (sortedDateIsos.length === 1) {
+    surveyDateRange = fmtDate(sortedDateIsos[0], true);
+  } else if (sortedDateIsos.length > 1) {
+    const first = sortedDateIsos[0].split('-').map(Number);
+    const last = sortedDateIsos[sortedDateIsos.length - 1].split('-').map(Number);
+    if (first[0] === last[0] && first[1] === last[1]) {
+      surveyDateRange = `${first[2]}–${last[2]} ${MONTHS_SHORT[first[1] - 1]} ${first[0]}`;
+    } else if (first[0] === last[0]) {
+      surveyDateRange = `${first[2]} ${MONTHS_SHORT[first[1] - 1]} – ${last[2]} ${MONTHS_SHORT[last[1] - 1]} ${first[0]}`;
+    } else {
+      surveyDateRange = `${fmtDate(sortedDateIsos[0])} – ${fmtDate(sortedDateIsos[sortedDateIsos.length - 1])}`;
+    }
+  }
+
+  // Per-Kecamatan average survey summary (all 12 kecamatan)
+  const kecAggMap = new Map();
+  for (const kf of kelurahan.features) {
+    const kp = kf.properties;
+    const kec = kp.kecamatan || 'Lainnya';
+    if (!kecAggMap.has(kec)) {
+      kecAggMap.set(kec, {
+        kecamatan: kec,
+        totalKelCount: 0,
+        surveyedKelCount: 0,
+        kelurahanNames: [],
+        surveyedKelNames: [],
+        points: [],
+        uhiList: [],
+      });
+    }
+    const entry = kecAggMap.get(kec);
+    entry.totalKelCount += 1;
+    entry.kelurahanNames.push(kp.kelurahan);
+    if (kp.has_survey) {
+      entry.surveyedKelCount += 1;
+      entry.surveyedKelNames.push(kp.kelurahan);
+      if (kp.skor_uhi != null) entry.uhiList.push(Number(kp.skor_uhi));
+    }
+  }
+  for (const pt of titik.features) {
+    const kec = pt.properties.kecamatan;
+    if (kec && kecAggMap.has(kec)) {
+      kecAggMap.get(kec).points.push(pt.properties);
+    }
+  }
+
+  const kecamatanSummary = Array.from(kecAggMap.values())
+    .map((entry) => {
+      const pts = entry.points;
+      const hasSurvey = pts.length > 0;
+      if (!hasSurvey) {
+        return {
+          kecamatan: entry.kecamatan,
+          hasSurvey: false,
+          totalKelCount: entry.totalKelCount,
+          surveyedKelCount: 0,
+          kelurahanNames: entry.kelurahanNames,
+          surveyedKelNames: [],
+          pointCount: 0,
+          suhu_avg: null,
+          suhu_max: null,
+          suhu_min: null,
+          kel_avg: null,
+          veg_avg: null,
+          thi_avg: null,
+          skor_uhi_avg: null,
+          zona_panas: 'Belum Disurvei',
+        };
+      }
+      const tArr = pts.map((p) => Number(p.Suhu_C)).filter((n) => !Number.isNaN(n));
+      const hArr = pts.map((p) => Number(p.Kelembapan)).filter((n) => n > 0);
+      const vArr = pts.map((p) => Number(p.Vegetasi)).filter((n) => !Number.isNaN(n));
+      const thiArr = pts
+        .map((p) => {
+          const t = Number(p.Suhu_C);
+          const rh = Number(p.Kelembapan);
+          if (!Number.isFinite(t) || !Number.isFinite(rh) || rh <= 0) return null;
+          return t - 0.55 * (1 - 0.01 * rh) * (t - 14.5);
+        })
+        .filter((n) => n != null);
+
+      const suhu_avg = Number((tArr.reduce((a, b) => a + b, 0) / tArr.length).toFixed(2));
+      const kel_avg = hArr.length ? Number((hArr.reduce((a, b) => a + b, 0) / hArr.length).toFixed(1)) : null;
+      const veg_avg = Number((vArr.reduce((a, b) => a + b, 0) / vArr.length).toFixed(2));
+      const thi_avg = thiArr.length ? Number((thiArr.reduce((a, b) => a + b, 0) / thiArr.length).toFixed(2)) : null;
+      const skor_uhi_avg = entry.uhiList.length
+        ? Number((entry.uhiList.reduce((a, b) => a + b, 0) / entry.uhiList.length).toFixed(1))
+        : null;
+
+      return {
+        kecamatan: entry.kecamatan,
+        hasSurvey: true,
+        totalKelCount: entry.totalKelCount,
+        surveyedKelCount: entry.surveyedKelCount,
+        kelurahanNames: entry.kelurahanNames,
+        surveyedKelNames: entry.surveyedKelNames,
+        pointCount: pts.length,
+        suhu_avg,
+        suhu_max: Math.max(...tArr),
+        suhu_min: Math.min(...tArr),
+        kel_avg,
+        veg_avg,
+        thi_avg,
+        skor_uhi_avg,
+        zona_panas: deriveZonaPanas(suhu_avg),
+      };
+    })
+    .sort((a, b) => {
+      if (a.hasSurvey !== b.hasSurvey) return a.hasSurvey ? -1 : 1;
+      if (a.hasSurvey && b.hasSurvey) return (b.suhu_avg || 0) - (a.suhu_avg || 0);
+      return a.kecamatan.localeCompare(b.kecamatan);
+    });
+
+  // Dedicated Permukiman list & summary (pure Permukiman + mixed residential)
+  const permukimanPoints = titik.features
+    .map((f) => f.properties)
+    .filter((p) => String(p.BangunanNorm || '').toLowerCase().includes('permukiman'))
+    .sort((a, b) => Number(b.Suhu_C) - Number(a.Suhu_C));
+
+  const permTemps = permukimanPoints.map((p) => Number(p.Suhu_C)).filter((n) => !Number.isNaN(n));
+  const permHums = permukimanPoints.map((p) => Number(p.Kelembapan)).filter((n) => n > 0);
+  const permVegs = permukimanPoints.map((p) => Number(p.Vegetasi)).filter((n) => !Number.isNaN(n));
+  const permPureCount = permukimanPoints.filter((p) => p.BangunanNorm === 'Permukiman').length;
+  const permMixedCount = permukimanPoints.length - permPureCount;
+
+  const permukimanSummary = {
+    totalCount: permukimanPoints.length,
+    pureCount: permPureCount,
+    mixedCount: permMixedCount,
+    avgTemp: permTemps.length ? Number((permTemps.reduce((a, b) => a + b, 0) / permTemps.length).toFixed(2)) : 0,
+    maxTemp: permTemps.length ? Math.max(...permTemps) : 0,
+    minTemp: permTemps.length ? Math.min(...permTemps) : 0,
+    avgHum: permHums.length ? Number((permHums.reduce((a, b) => a + b, 0) / permHums.length).toFixed(1)) : 0,
+    avgVeg: permVegs.length ? Number((permVegs.reduce((a, b) => a + b, 0) / permVegs.length).toFixed(2)) : 0,
+    kelurahanCount: new Set(permukimanPoints.map((p) => p.kelurahan)).size,
+    kecamatanCount: new Set(permukimanPoints.map((p) => p.kecamatan)).size,
+    points: permukimanPoints,
+  };
+
   const summary = {
     pointCount: titik.features.length,
     totalKelurahanCount: kelurahan.features.length,
     kelurahanCount: surveyedKelurahanFeatures.length,
     unsurveyedKelurahanCount: kelurahan.features.length - surveyedKelurahanFeatures.length,
+    surveyedKecamatanCount: kecamatanSummary.filter((k) => k.hasSurvey).length,
+    totalKecamatanCount: kecamatanSummary.length,
     areaCount: assets.areaKelurahan.features.length,
     roadCount: assets.jalan.features.length,
     roadTotalKm: Number((roadTotalMeters / 1000).toFixed(2)),
@@ -271,6 +439,8 @@ function buildEnrichedDataset(assets, titik, meta) {
     kelurahanNames: kelurahanOptions.map((o) => o.name),
     kelurahanOptions,
     zonaPanasNames: [...new Set(surveyedKelurahanFeatures.map((f) => f.properties.zona_panas))],
+    surveyDateRange,
+    surveyDateBreakdown,
   };
 
   return {
@@ -279,6 +449,8 @@ function buildEnrichedDataset(assets, titik, meta) {
     jalan: assets.jalan,
     kelurahan,
     surveyedKelurahanFeatures,
+    kecamatanSummary,
+    permukimanSummary,
     cityMask: assets.cityMask,
     cityBoundary: assets.cityBoundary,
     areaKelurahan: assets.areaKelurahan,

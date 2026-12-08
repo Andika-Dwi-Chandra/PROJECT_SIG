@@ -41,6 +41,7 @@ export class MapController {
     onCoordMove,
     onCoordPick,
     onViewRotate,
+    onCursorStateChange,
   }) {
     this.targetId = targetId;
     this.scaleTargetId = scaleTargetId;
@@ -50,20 +51,26 @@ export class MapController {
     this.onCoordMove = onCoordMove;
     this.onCoordPick = onCoordPick;
     this.onViewRotate = onViewRotate;
+    this.onCursorStateChange = onCursorStateChange;
 
     this.map = null;
     this.popupOverlay = null;
+    this.popupEl = null;
+    this.popupContentEl = null;
     this.allPointFeatures = [];
     this.allKelurahanFeatures = [];
+    this.allRoadFeatures = [];
     this.interactionMode = 'inspect'; // 'inspect' | 'pick_coord'
 
     this.styleOptions = {
-      pointMode: 'icon_thermal',
+      pointMode: 'icon_category',
       sizeMetric: 'Suhu_C',
       kelurahanTheme: 'zona_panas',
       roadThermalMode: false,
       opacity: 0.52,
       selectedKelurahan: null,
+      selectedRoadFid: null,
+      selectedRoadName: null,
       highlightedIds: new Set(),
       priorityMap: new globalThis.Map(),
     };
@@ -132,6 +139,7 @@ export class MapController {
     const cityMaskFeatures = geojsonFormat.readFeatures(datasets.cityMask);
     const cityBoundaryFeatures = geojsonFormat.readFeatures(datasets.cityBoundary);
     const roadFeatures = geojsonFormat.readFeatures(datasets.jalan);
+    this.allRoadFeatures = roadFeatures;
     const areaFeatures = geojsonFormat.readFeatures(datasets.areaKelurahan);
     const bufferFeatures = geojsonFormat.readFeatures(datasets.buffer50m);
     const intersectFeatures = geojsonFormat.readFeatures(datasets.intersect);
@@ -213,15 +221,16 @@ export class MapController {
       }
     }
 
-    const popupEl = document.getElementById(this.popupIds.container);
+    this.popupEl = document.getElementById(this.popupIds.container);
+    this.popupContentEl = document.getElementById(this.popupIds.content);
     const closerEl = document.getElementById(this.popupIds.closer);
 
     this.popupOverlay = new Overlay({
-      element: popupEl,
+      element: this.popupEl,
       positioning: 'bottom-center',
       stopEvent: true,
-      offset: [0, -14],
-      autoPan: { animation: { duration: 240 } },
+      offset: [0, -18],
+      autoPan: { animation: { duration: this.getAnimDuration(240) }, margin: 92 },
     });
 
     if (closerEl) {
@@ -230,6 +239,18 @@ export class MapController {
         this.closePopup();
         return false;
       };
+    }
+
+    if (this.popupContentEl) {
+      this.popupContentEl.addEventListener('click', (e) => {
+        const ptBtn = e.target.closest?.('[data-popup-fid]');
+        if (ptBtn) {
+          const fid = Number(ptBtn.dataset.popupFid);
+          if (Number.isFinite(fid)) {
+            this.focusPoint(fid);
+          }
+        }
+      });
     }
 
     const scaleTargetEl = this.scaleTargetId ? document.getElementById(this.scaleTargetId) : null;
@@ -257,7 +278,7 @@ export class MapController {
     });
 
     if (kelExtent && Number.isFinite(kelExtent[0])) {
-      this.map.getView().fit(kelExtent, { padding: [76, 56, 86, 56], maxZoom: 13 });
+      this.map.getView().fit(kelExtent, { padding: this.getFitPadding(false), maxZoom: 13 });
     }
 
     this.bindEvents();
@@ -285,6 +306,16 @@ export class MapController {
         return;
       }
 
+      // Direct screen-pixel proximity check for visible survey points so 30 markers are ALWAYS clickable
+      const nearestPoint = this.findNearestVisiblePointAtPixel(evt.pixel, 22);
+      if (nearestPoint) {
+        const props = { ...nearestPoint.getProperties() };
+        delete props.geometry;
+        const anchorCoord = nearestPoint.getGeometry().getCoordinates();
+        this.onFeatureSelect?.('titik', props, anchorCoord);
+        return;
+      }
+
       const hits = [];
       this.map.forEachFeatureAtPixel(
         evt.pixel,
@@ -292,7 +323,7 @@ export class MapController {
           const lk = feature.get('__layerKey');
           if (lk) hits.push({ feature, layerKey: lk });
         },
-        { hitTolerance: 6 }
+        { hitTolerance: 10 }
       );
 
       if (hits.length === 0) {
@@ -324,21 +355,32 @@ export class MapController {
       const pixel = this.map.getEventPixel(evt.originalEvent);
       let topHit = null;
 
-      this.map.forEachFeatureAtPixel(
-        pixel,
-        (feature) => {
-          const lk = feature.get('__layerKey');
-          if (!lk) return;
-          if (!topHit || priorityOrder.indexOf(lk) < priorityOrder.indexOf(topHit.layerKey)) {
-            topHit = { feature, layerKey: lk };
-          }
-        },
-        { hitTolerance: 5 }
-      );
+      const nearPt = this.findNearestVisiblePointAtPixel(pixel, 18);
+      if (nearPt) {
+        topHit = { feature: nearPt, layerKey: 'titik' };
+      } else {
+        this.map.forEachFeatureAtPixel(
+          pixel,
+          (feature) => {
+            const lk = feature.get('__layerKey');
+            if (!lk) return;
+            if (!topHit || priorityOrder.indexOf(lk) < priorityOrder.indexOf(topHit.layerKey)) {
+              topHit = { feature, layerKey: lk };
+            }
+          },
+          { hitTolerance: 6 }
+        );
+      }
 
-      const targetEl = this.map.getTargetElement();
-      if (targetEl) {
-        targetEl.style.cursor = this.interactionMode === 'pick_coord' ? 'crosshair' : topHit ? 'pointer' : '';
+      const nextCursorState =
+        this.interactionMode === 'pick_coord' ? 'pick_coord' : topHit ? 'inspect' : 'explore';
+      if (this.onCursorStateChange) {
+        this.onCursorStateChange(nextCursorState);
+      } else {
+        const targetEl = this.map.getTargetElement();
+        if (targetEl) {
+          targetEl.style.cursor = this.interactionMode === 'pick_coord' ? 'crosshair' : topHit ? 'pointer' : '';
+        }
       }
 
       if (topHit && topHit.layerKey !== 'titik') {
@@ -361,16 +403,80 @@ export class MapController {
     });
   }
 
+  findNearestVisiblePointAtPixel(pixel, maxRadiusPx = 22) {
+    if (!this.map || !this.layers.titik || !this.layers.titik.getVisible() || !pixel) return null;
+    const feats = this.layers.titik.getSource()?.getFeatures() || [];
+    let best = null;
+    let bestDist = maxRadiusPx;
+    for (const f of feats) {
+      const geom = f.getGeometry();
+      if (!geom) continue;
+      const ptPx = this.map.getPixelFromCoordinate(geom.getCoordinates());
+      if (!ptPx) continue;
+      const d = Math.hypot(ptPx[0] - pixel[0], ptPx[1] - pixel[1]);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = f;
+      }
+    }
+    return best;
+  }
+
+  getKelurahanCenterCoord(kelurahanName) {
+    const feat = this.allKelurahanFeatures.find((f) => f.get('kelurahan') === kelurahanName);
+    if (!feat) return null;
+    const ext = feat.getGeometry().getExtent();
+    return [(ext[0] + ext[2]) / 2, (ext[1] + ext[3]) / 2];
+  }
+
+  getAnimDuration(defaultMs) {
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : defaultMs;
+  }
+
+  getFitPadding(reserveDrawerSpace = true) {
+    const w = window.innerWidth || 1280;
+    if (w <= 640) return [150, 20, 120, 20];
+    if (w <= 860) return [135, 36, 110, 36];
+    return reserveDrawerSpace ? [90, 360, 90, 90] : [76, 56, 86, 56];
+  }
+
+  focusKecamatan(kecamatanName) {
+    if (!kecamatanName || !this.map) return;
+    const matches = this.allKelurahanFeatures.filter((f) => f.get('kecamatan') === kecamatanName);
+    if (matches.length === 0) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const f of matches) {
+      const e = f.getGeometry().getExtent();
+      if (e[0] < minX) minX = e[0];
+      if (e[1] < minY) minY = e[1];
+      if (e[2] > maxX) maxX = e[2];
+      if (e[3] > maxY) maxY = e[3];
+    }
+    this.map.getView().fit([minX, minY, maxX, maxY], {
+      padding: this.getFitPadding(true),
+      duration: this.getAnimDuration(720),
+      maxZoom: 14,
+    });
+  }
+
   setPopupContent(html, coordinate) {
-    const contentEl = document.getElementById(this.popupIds.content);
+    const contentEl = this.popupContentEl || document.getElementById(this.popupIds.content);
+    const popupEl = this.popupEl || document.getElementById(this.popupIds.container);
     if (contentEl) contentEl.innerHTML = html;
+    if (popupEl) popupEl.style.display = 'block';
     if (coordinate && this.popupOverlay) {
       this.popupOverlay.setPosition(coordinate);
+      this.map?.render();
     }
   }
 
   closePopup() {
     this.popupOverlay?.setPosition(undefined);
+    if (this.popupEl) this.popupEl.style.display = 'none';
+    if (this.popupContentEl) this.popupContentEl.innerHTML = '';
   }
 
   setBasemap(key) {
@@ -403,9 +509,13 @@ export class MapController {
 
   setInteractionMode(mode) {
     this.interactionMode = mode;
-    const targetEl = this.map?.getTargetElement();
-    if (targetEl) {
-      targetEl.style.cursor = mode === 'pick_coord' ? 'crosshair' : '';
+    if (this.onCursorStateChange) {
+      this.onCursorStateChange(mode === 'pick_coord' ? 'pick_coord' : 'explore');
+    } else {
+      const targetEl = this.map?.getTargetElement();
+      if (targetEl) {
+        targetEl.style.cursor = mode === 'pick_coord' ? 'crosshair' : '';
+      }
     }
   }
 
@@ -450,6 +560,37 @@ export class MapController {
     this.layers.titik?.changed();
   }
 
+  setSelectedRoad(fid = null, name = null) {
+    this.styleOptions.selectedRoadFid = fid != null ? fid : null;
+    this.styleOptions.selectedRoadName = name || null;
+    this.layers.jalan?.changed();
+  }
+
+  focusRoad(fid = null, name = null) {
+    this.setSelectedRoad(fid, name);
+    if (!this.map) return;
+    const matches = name
+      ? this.allRoadFeatures.filter((f) => f.get('name') === name)
+      : this.allRoadFeatures.filter((f) => f.get('FID') === fid);
+    if (matches.length === 0) return;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const f of matches) {
+      const e = f.getGeometry().getExtent();
+      if (e[0] < minX) minX = e[0];
+      if (e[1] < minY) minY = e[1];
+      if (e[2] > maxX) maxX = e[2];
+      if (e[3] > maxY) maxY = e[3];
+    }
+    this.map.getView().fit([minX, minY, maxX, maxY], {
+      padding: this.getFitPadding(true),
+      duration: this.getAnimDuration(680),
+      maxZoom: 16,
+    });
+  }
+
   focusKelurahan(kelurahanName) {
     this.styleOptions.selectedKelurahan = kelurahanName || null;
     this.layers.kelurahan?.changed();
@@ -458,7 +599,11 @@ export class MapController {
     const feat = this.allKelurahanFeatures.find((f) => f.get('kelurahan') === kelurahanName);
     if (feat) {
       const ext = feat.getGeometry().getExtent();
-      this.map.getView().fit(ext, { padding: [90, 360, 90, 90], duration: 700, maxZoom: 15 });
+      this.map.getView().fit(ext, {
+        padding: this.getFitPadding(true),
+        duration: this.getAnimDuration(700),
+        maxZoom: 15,
+      });
     }
   }
 
@@ -467,7 +612,7 @@ export class MapController {
     const feat = this.allPointFeatures.find((f) => f.get('FID') === fid);
     if (!feat) return;
     const coord = feat.getGeometry().getCoordinates();
-    this.map.getView().animate({ center: coord, zoom: 16, duration: 650 });
+    this.map.getView().animate({ center: coord, zoom: 16, duration: this.getAnimDuration(650) });
     const props = { ...feat.getProperties() };
     delete props.geometry;
     this.setHighlightedPoints([fid]);
@@ -478,18 +623,22 @@ export class MapController {
     if (!this.map) return;
     const view = this.map.getView();
     const nextZoom = Math.min(19, Math.max(11, (view.getZoom() || 12) + delta));
-    view.animate({ zoom: nextZoom, duration: 240 });
+    view.animate({ zoom: nextZoom, duration: this.getAnimDuration(240) });
   }
 
   alignNorth() {
     if (!this.map) return;
-    this.map.getView().animate({ rotation: 0, duration: 360 });
+    this.map.getView().animate({ rotation: 0, duration: this.getAnimDuration(360) });
   }
 
   resetExtent() {
     if (!this.map || !this.layers.kelurahan) return;
     const ext = this.layers.kelurahan.getSource().getExtent();
-    this.map.getView().fit(ext, { padding: [76, 56, 86, 56], duration: 750, maxZoom: 13 });
+    this.map.getView().fit(ext, {
+      padding: this.getFitPadding(false),
+      duration: this.getAnimDuration(750),
+      maxZoom: 13,
+    });
   }
 
   updateSize() {

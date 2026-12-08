@@ -12,7 +12,7 @@ export function createInitialSpatialState() {
 
     // Synchronized theme/metric across 3D Extrusion, 2D Choropleth & Legend
     kelurahanTheme: 'zona_panas', // 'zona_panas' | 'suhu_avg' | 'thi' | 'veg_avg' | 'kel_avg' | 'priority_score'
-    pointMode: 'icon_thermal',
+    pointMode: 'icon_category',
     sizeMetric: 'Suhu_C',
     roadThermalMode: false,
     opacity: 0.52,
@@ -30,9 +30,10 @@ export function createInitialSpatialState() {
       areaKelurahan: false,
     },
 
-    // Ambient 3D Living World options
+    // Ambient 3D Living World & Map Cursor options
     showClouds: true,
     showOrnaments: true,
+    showCursorTrail: true,
     diurnalHour: 10.5,
 
     // Map Workbench Popover (enforces auto-collapse: at most one open!)

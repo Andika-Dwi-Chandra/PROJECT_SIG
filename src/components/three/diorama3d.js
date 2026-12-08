@@ -9,6 +9,7 @@ import {
   worldXZToLonLat,
 } from './projection3d.js';
 import {
+  getBangunanMeta,
   getKelurahanVisualState,
   getPointVisualState,
 } from '../../design-system/cartography.js';
@@ -104,6 +105,7 @@ export class Diorama3DMap {
     onHoverFeature = null,
     onCoordMove = null,
     onAzimuthChange = null,
+    onCursorStateChange = null,
   }) {
     this.container = container;
     this.tooltipEl = tooltipEl;
@@ -112,6 +114,7 @@ export class Diorama3DMap {
     this.onHoverFeature = onHoverFeature;
     this.onCoordMove = onCoordMove;
     this.onAzimuthChange = onAzimuthChange;
+    this.onCursorStateChange = onCursorStateChange;
 
     this.scene = null;
     this.camera = null;
@@ -153,6 +156,7 @@ export class Diorama3DMap {
     this.selectedFid = null;
 
     this.metric = 'zona_panas';
+    this.pointMode = 'icon_category';
     this.priorityMap = new Map();
     this.filteredFids = null; // Set or null
 
@@ -163,8 +167,8 @@ export class Diorama3DMap {
     // Smooth camera fly-to / story beat state
     this.cameraAnim = null;
     this.storyParallax = { x: 0, y: 0 };
-    this.storyTargetCamera = new THREE.Vector3(28, 25, 34);
-    this.storyTargetLook = new THREE.Vector3(0, 1.2, 0);
+    this.storyTargetCamera = new THREE.Vector3(40, 32, 48);
+    this.storyTargetLook = new THREE.Vector3(1.5, 0.8, -3.5);
 
     this.isRunning = false;
     this.isDisposed = false;
@@ -179,6 +183,7 @@ export class Diorama3DMap {
     if (!hasWebGLSupport()) return false;
 
     this.metric = initialOpts.kelurahanTheme || 'zona_panas';
+    this.pointMode = initialOpts.pointMode || 'icon_category';
     this.diurnalHour = initialOpts.diurnalHour ?? 10.5;
     this.showClouds = initialOpts.showClouds ?? true;
     this.showOrnaments = initialOpts.showOrnaments ?? true;
@@ -189,25 +194,34 @@ export class Diorama3DMap {
 
     // Scene & Sunlit Studio Atmosphere
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#EAF2F8');
-    this.scene.fog = new THREE.FogExp2('#EAF2F8', 0.0052);
+    if (this.storyMode) {
+      // Seamless transparent canvas on Home so the sculptural 3D city floats directly on the page
+      this.scene.background = null;
+      this.scene.fog = null;
+    } else {
+      this.scene.background = new THREE.Color('#EAF2F8');
+      this.scene.fog = new THREE.FogExp2('#EAF2F8', 0.0052);
+    }
 
     this.camera = new THREE.PerspectiveCamera(38, w / h, 0.5, 320);
     if (this.storyMode) {
-      this.camera.position.set(32, 28, 38);
+      this.camera.position.set(40, 32, 48);
     } else {
       this.camera.position.set(18, 35, 38);
     }
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: false,
+      alpha: this.storyMode,
       powerPreference: 'high-performance',
     });
+    if (this.storyMode) {
+      this.renderer.setClearColor(0x000000, 0);
+    }
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
 
@@ -225,7 +239,7 @@ export class Diorama3DMap {
     this.controls.minPolarAngle = 0.18;
     this.controls.minDistance = 12;
     this.controls.maxDistance = 98;
-    this.controls.target.set(2.0, 1.0, -4.5);
+    this.controls.target.set(this.storyMode ? 1.5 : 2.0, this.storyMode ? 0.8 : 1.0, this.storyMode ? -3.5 : -4.5);
     this.controls.enableZoom = !this.storyMode;
     this.controls.enablePan = !this.storyMode;
     this.controls.enableRotate = !this.storyMode;
@@ -275,54 +289,68 @@ export class Diorama3DMap {
   }
 
   buildStudioPlinthAndRiver() {
-    // Soft infinite daylight studio plane underneath floating plinth
-    const floorGeo = new THREE.PlaneGeometry(360, 360);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: '#F1F5F9',
-      roughness: 0.95,
-      metalness: 0.0,
-    });
-    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-    floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.position.y = -2.0;
-    floorMesh.receiveShadow = true;
-    this.rootGroup.add(floorMesh);
+    if (this.storyMode) {
+      // Transparent shadow-catcher plane so the extruded Pekanbaru relief floats directly on the page
+      const shadowGeo = new THREE.PlaneGeometry(240, 240);
+      const shadowMat = new THREE.ShadowMaterial({
+        color: '#0f172a',
+        opacity: 0.13,
+      });
+      const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+      shadowPlane.rotation.x = -Math.PI / 2;
+      shadowPlane.position.y = -0.05;
+      shadowPlane.receiveShadow = true;
+      this.rootGroup.add(shadowPlane);
+    } else {
+      // Soft infinite daylight studio plane underneath floating plinth (Full-bleed Map 3D Mode)
+      const floorGeo = new THREE.PlaneGeometry(360, 360);
+      const floorMat = new THREE.MeshStandardMaterial({
+        color: '#F1F5F9',
+        roughness: 0.95,
+        metalness: 0.0,
+      });
+      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.position.y = -2.0;
+      floorMesh.receiveShadow = true;
+      this.rootGroup.add(floorMesh);
 
-    // Architectural Ceramic Clay Plinth sized with breathing room for all 58 Pekanbaru kelurahan
-    const plinthShape = createRoundedPlinthShape(78, 76, 4.2);
-    const plinthGeo = new THREE.ExtrudeGeometry(plinthShape, {
-      depth: 1.5,
-      bevelEnabled: true,
-      bevelThickness: 0.16,
-      bevelSize: 0.18,
-      bevelSegments: 3,
-    });
-    plinthGeo.translate(0, 0, -1.5);
+      // Architectural Ceramic Clay Plinth sized with breathing room for all 58 Pekanbaru kelurahan
+      const plinthShape = createRoundedPlinthShape(78, 76, 4.2);
+      const plinthGeo = new THREE.ExtrudeGeometry(plinthShape, {
+        depth: 1.5,
+        bevelEnabled: true,
+        bevelThickness: 0.16,
+        bevelSize: 0.18,
+        bevelSegments: 3,
+      });
+      plinthGeo.translate(0, 0, -1.5);
 
-    const plinthMat = new THREE.MeshStandardMaterial({
-      color: '#E8ECEF',
-      roughness: 0.86,
-      metalness: 0.03,
-    });
-    const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
-    plinthMesh.rotation.x = -Math.PI / 2;
-    plinthMesh.position.set(2.5, 0, -5.5); // Top rests cleanly at Y = 0
-    plinthMesh.castShadow = true;
-    plinthMesh.receiveShadow = true;
-    this.rootGroup.add(plinthMesh);
+      const plinthMat = new THREE.MeshStandardMaterial({
+        color: '#E8ECEF',
+        roughness: 0.86,
+        metalness: 0.03,
+      });
+      const plinthMesh = new THREE.Mesh(plinthGeo, plinthMat);
+      plinthMesh.rotation.x = -Math.PI / 2;
+      plinthMesh.position.set(2.5, 0, -5.5); // Top rests cleanly at Y = 0
+      plinthMesh.castShadow = true;
+      plinthMesh.receiveShadow = true;
+      this.rootGroup.add(plinthMesh);
 
-    // Subtle crisp architectural grid frame around plinth surface
-    const ringGeo = new THREE.RingGeometry(35.2, 35.42, 96);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: '#CBD5E1',
-      transparent: true,
-      opacity: 0.55,
-      side: THREE.DoubleSide,
-    });
-    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-    ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.set(2.5, 0.015, -5.5);
-    this.rootGroup.add(ringMesh);
+      // Subtle crisp architectural grid frame around plinth surface
+      const ringGeo = new THREE.RingGeometry(35.2, 35.42, 96);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#CBD5E1',
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+      });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = -Math.PI / 2;
+      ringMesh.position.set(2.5, 0.015, -5.5);
+      this.rootGroup.add(ringMesh);
+    }
 
     // Sungai Siak animated reflective channel
     const riverCurve = getSungaiSiakCurve3D(0.54);
@@ -351,9 +379,9 @@ export class Diorama3DMap {
     this.kelInteractiveMeshes = [];
 
     const edgeLineMat = new THREE.LineBasicMaterial({
-      color: '#CBD5E1',
+      color: this.storyMode ? '#94A3B8' : '#CBD5E1',
       transparent: true,
-      opacity: 0.24,
+      opacity: this.storyMode ? 0.34 : 0.24,
     });
     const surveyEdgeMat = new THREE.LineBasicMaterial({
       color: '#334155',
@@ -376,13 +404,18 @@ export class Diorama3DMap {
       });
 
       const vis = getKelurahanVisualState(p, this.metric, this.priorityMap, { clay: true });
-      const targetHeight = isSurvey ? 0.95 + vis.normHeight * 2.55 : 0.34;
+      const targetHeight = isSurvey ? 0.95 + vis.normHeight * 2.55 : this.storyMode ? 0.22 : 0.34;
       const initColor = new THREE.Color(vis.color);
 
+      // In Home storyMode, render unsurveyed context polygons as airy translucent clay so the page & Dot Field breathe right through
+      const isStoryContext = this.storyMode && !isSurvey;
       const mat = new THREE.MeshStandardMaterial({
-        color: initColor.clone(),
-        roughness: isSurvey ? 0.72 : 0.9,
-        metalness: isSurvey ? 0.04 : 0.01,
+        color: isStoryContext ? new THREE.Color('#E2E8F0') : initColor.clone(),
+        roughness: isSurvey ? 0.72 : 0.92,
+        metalness: isSurvey ? 0.04 : 0.0,
+        transparent: isStoryContext,
+        opacity: isStoryContext ? 0.36 : 1.0,
+        depthWrite: !isStoryContext,
         polygonOffset: !isSurvey,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
@@ -391,7 +424,7 @@ export class Diorama3DMap {
       const group = new THREE.Group();
       const mesh = new THREE.Mesh(geo, mat);
       mesh.rotation.x = -Math.PI / 2;
-      mesh.castShadow = true;
+      mesh.castShadow = isSurvey || !this.storyMode;
       mesh.receiveShadow = true;
 
       // Subtle architectural outline on top perimeter
@@ -569,9 +602,22 @@ export class Diorama3DMap {
 
     const stemGeo = new THREE.CylinderGeometry(0.055, 0.055, 1.35, 10);
     stemGeo.translate(0, 0.675, 0);
-    const baseRingGeo = new THREE.RingGeometry(0.18, 0.32, 20);
-    const headGeo = new THREE.SphereGeometry(0.32, 18, 14);
-    const collarGeo = new THREE.TorusGeometry(0.34, 0.055, 10, 20);
+    const baseRingGeo = new THREE.RingGeometry(0.18, 0.36, 20);
+    const collarGeo = new THREE.TorusGeometry(0.36, 0.055, 10, 20);
+
+    // Distinct 3D pin head geometries per building/land-use type
+    const houseBodyGeo = new THREE.BoxGeometry(0.46, 0.32, 0.46);
+    const houseRoofGeo = new THREE.ConeGeometry(0.38, 0.28, 4);
+    houseRoofGeo.rotateY(Math.PI / 4);
+    houseRoofGeo.translate(0, 0.29, 0);
+
+    const shopGeo = new THREE.BoxGeometry(0.56, 0.38, 0.44);
+    const officeGeo = new THREE.BoxGeometry(0.38, 0.68, 0.38);
+    officeGeo.translate(0, 0.14, 0);
+    const treeHeadGeo = new THREE.ConeGeometry(0.36, 0.72, 7);
+    treeHeadGeo.translate(0, 0.12, 0);
+    const mixedGeo = new THREE.OctahedronGeometry(0.38, 0);
+    const fallbackGeo = new THREE.SphereGeometry(0.32, 18, 14);
 
     const stemMat = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
@@ -590,6 +636,8 @@ export class Diorama3DMap {
       const [lon, lat] = feat.geometry.coordinates;
       const { x, z } = lonLatToWorldXZ(lon, lat);
       const ptVis = getPointVisualState(p, this.metric);
+      const bMeta = getBangunanMeta(p.BangunanNorm);
+      const headColor = this.pointMode === 'icon_category' ? bMeta.color : ptVis.color;
 
       const pinGroup = new THREE.Group();
       const baseKel = this.kelRecordByName.get(p.kelurahan);
@@ -601,7 +649,7 @@ export class Diorama3DMap {
         new THREE.MeshBasicMaterial({
           color: ptVis.color,
           transparent: true,
-          opacity: 0.72,
+          opacity: 0.8,
           side: THREE.DoubleSide,
         })
       );
@@ -615,16 +663,34 @@ export class Diorama3DMap {
       headHolder.position.y = 1.48;
 
       const headMat = new THREE.MeshStandardMaterial({
-        color: ptVis.color,
+        color: headColor,
         emissive: '#000000',
         roughness: 0.32,
         metalness: 0.08,
       });
-      const headMesh = new THREE.Mesh(headGeo, headMat);
+
+      let headMesh;
+      if (bMeta.shape === 'circle') {
+        headMesh = new THREE.Mesh(houseBodyGeo, headMat);
+        const roof = new THREE.Mesh(houseRoofGeo, headMat);
+        roof.castShadow = true;
+        headMesh.add(roof);
+      } else if (bMeta.shape === 'square') {
+        headMesh = new THREE.Mesh(shopGeo, headMat);
+      } else if (bMeta.shape === 'hexagon') {
+        headMesh = new THREE.Mesh(officeGeo, headMat);
+      } else if (bMeta.shape === 'circle_leaf') {
+        headMesh = new THREE.Mesh(treeHeadGeo, headMat);
+      } else if (bMeta.shape === 'diamond') {
+        headMesh = new THREE.Mesh(mixedGeo, headMat);
+      } else {
+        headMesh = new THREE.Mesh(fallbackGeo, headMat);
+      }
       headMesh.castShadow = true;
 
       const collarMesh = new THREE.Mesh(collarGeo, collarMat);
       collarMesh.rotation.x = Math.PI / 2;
+      collarMesh.position.y = -0.14;
 
       headHolder.add(headMesh, collarMesh);
       pinGroup.add(baseRing, stem, headHolder);
@@ -645,9 +711,12 @@ export class Diorama3DMap {
         visible: true,
       };
 
-      headMesh.userData = { type: 'titik', record: rec };
+      headMesh.traverse((n) => {
+        n.userData = { type: 'titik', record: rec };
+        if (n.isMesh) this.pinInteractiveMeshes.push(n);
+      });
       stem.userData = { type: 'titik', record: rec };
-      this.pinInteractiveMeshes.push(headMesh, stem);
+      this.pinInteractiveMeshes.push(stem);
       this.pinRecords.push(rec);
       this.pinsGroup.add(pinGroup);
     });
@@ -725,17 +794,23 @@ export class Diorama3DMap {
     this.refreshMetricsAndColors();
   }
 
+  setPointMode(pointMode) {
+    this.pointMode = pointMode || 'icon_category';
+    this.refreshMetricsAndColors();
+  }
+
   refreshMetricsAndColors() {
     for (const rec of this.kelRecords) {
       const vis = getKelurahanVisualState(rec.props, this.metric, this.priorityMap, { clay: true });
       rec.targetColor.set(vis.color);
-      rec.baseTargetHeight = rec.isSurvey ? 0.95 + vis.normHeight * 2.55 : 0.34;
+      rec.baseTargetHeight = rec.isSurvey ? 0.95 + vis.normHeight * 2.55 : this.storyMode ? 0.22 : 0.34;
       rec.targetHeight = rec.baseTargetHeight;
     }
 
     for (const pin of this.pinRecords) {
       const ptVis = getPointVisualState(pin.props, this.metric);
-      pin.headMat.color.set(ptVis.color);
+      const bMeta = getBangunanMeta(pin.props.BangunanNorm);
+      pin.headMat.color.set(this.pointMode === 'icon_category' ? bMeta.color : ptVis.color);
       pin.baseRing.material.color.set(ptVis.color);
     }
   }
@@ -788,8 +863,10 @@ export class Diorama3DMap {
     const daySky = new THREE.Color('#EAF2F8');
     const goldenSky = new THREE.Color('#FBF3E8');
     const skyCol = daySky.clone().lerp(goldenSky, warmth * 0.52);
-    this.scene.background.copy(skyCol);
-    this.scene.fog.color.copy(skyCol);
+    if (!this.storyMode) {
+      this.scene.background?.copy(skyCol);
+      this.scene.fog?.color.copy(skyCol);
+    }
   }
 
   flyToKelurahan(kelName) {
@@ -804,6 +881,33 @@ export class Diorama3DMap {
       new THREE.Vector3(x + zoomDist * 0.42, zoomDist * 0.85, z + zoomDist * 0.92),
       new THREE.Vector3(x, rec.targetHeight * 0.5, z),
       820
+    );
+  }
+
+  flyToKecamatan(kecName) {
+    if (!kecName) return;
+    const matches = this.kelRecords.filter((r) => r.props.kecamatan === kecName);
+    if (matches.length === 0) return;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const r of matches) {
+      if (r.centroid.minX < minX) minX = r.centroid.minX;
+      if (r.centroid.maxX > maxX) maxX = r.centroid.maxX;
+      if (r.centroid.minZ < minZ) minZ = r.centroid.minZ;
+      if (r.centroid.maxZ > maxZ) maxZ = r.centroid.maxZ;
+    }
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const span = Math.max(maxX - minX, maxZ - minZ, 10);
+    const zoomDist = Math.max(18, Math.min(38, span * 1.3));
+    this.selectedKelName = null;
+    this.selectedFid = null;
+    this.animateCameraTo(
+      new THREE.Vector3(cx + zoomDist * 0.42, zoomDist * 0.9, cz + zoomDist * 0.95),
+      new THREE.Vector3(cx, 1.2, cz),
+      850
     );
   }
 
@@ -861,17 +965,17 @@ export class Diorama3DMap {
   setStoryBeat(beatIdx) {
     if (!this.storyMode) return;
     if (beatIdx === 0) {
-      this.storyTargetCamera.set(28, 25, 34);
-      this.storyTargetLook.set(0, 1.2, -1.5);
+      this.storyTargetCamera.set(40, 32, 48);
+      this.storyTargetLook.set(1.5, 0.8, -3.5);
     } else if (beatIdx === 1) {
-      this.storyTargetCamera.set(22, 16, 20);
-      this.storyTargetLook.set(2, 1.6, 0);
+      this.storyTargetCamera.set(28, 22, 31);
+      this.storyTargetLook.set(2.0, 1.5, -1.5);
     } else if (beatIdx === 2) {
-      this.storyTargetCamera.set(-10, 13, 18);
-      this.storyTargetLook.set(-1, 2.0, -2);
+      this.storyTargetCamera.set(-14, 18, 26);
+      this.storyTargetLook.set(-0.5, 1.8, -2.5);
     } else {
-      this.storyTargetCamera.set(2, 42, 22);
-      this.storyTargetLook.set(0, 0.8, -2);
+      this.storyTargetCamera.set(6, 46, 34);
+      this.storyTargetLook.set(1.5, 0.8, -3.5);
     }
   }
 
@@ -938,6 +1042,7 @@ export class Diorama3DMap {
     this._onPointerLeave = () => {
       this.pointerNDC.set(-9, -9);
       this.hideTooltip();
+      this.onCursorStateChange?.('explore');
     };
 
     dom.addEventListener('pointermove', this._onPointerMove);
@@ -976,7 +1081,8 @@ export class Diorama3DMap {
       const rec = pinHits[0].object.userData.record;
       this.hoveredPin = rec;
       this.hoveredKel = null;
-      this.renderer.domElement.style.cursor = 'pointer';
+      if (this.onCursorStateChange) this.onCursorStateChange('inspect');
+      else this.renderer.domElement.style.cursor = 'pointer';
       this.onHoverFeature?.('titik', rec.props);
       this.showPinTooltip(rec);
       return;
@@ -992,13 +1098,15 @@ export class Diorama3DMap {
     if (kelHits.length > 0) {
       const rec = kelHits[0].object.userData.record;
       this.hoveredKel = rec;
-      this.renderer.domElement.style.cursor = 'pointer';
+      if (this.onCursorStateChange) this.onCursorStateChange('inspect');
+      else this.renderer.domElement.style.cursor = 'pointer';
       this.onHoverFeature?.('kelurahan', rec.props);
       return;
     }
 
     this.hoveredKel = null;
-    this.renderer.domElement.style.cursor = 'grab';
+    if (this.onCursorStateChange) this.onCursorStateChange('explore');
+    else this.renderer.domElement.style.cursor = 'grab';
     this.onHoverFeature?.(null, null);
   }
 

@@ -24,13 +24,149 @@ export const STUDIO_PALETTE = {
 };
 
 export const BANGUNAN_COLORS = {
-  Perdagangan: '#EF4444',
+  Perdagangan: '#E11D48',
   Permukiman: '#0284C7',
-  Perkantoran: '#0369A1',
-  'Area terbuka': '#10B981',
-  'Permukiman, perdagangan': '#F97316',
+  Perkantoran: '#4F46E5',
+  'Area terbuka': '#059669',
+  'Permukiman, perdagangan': '#D97706',
   'Belum Terkategori': '#64748B',
 };
+
+export const BANGUNAN_META = {
+  Permukiman: {
+    key: 'Permukiman',
+    label: 'Permukiman',
+    shortLabel: 'Rumah / Permukiman',
+    color: '#0284C7',
+    bgSoft: 'rgba(2, 132, 199, 0.12)',
+    shape: 'circle',
+  },
+  Perdagangan: {
+    key: 'Perdagangan',
+    label: 'Perdagangan',
+    shortLabel: 'Ruko / Perdagangan',
+    color: '#E11D48',
+    bgSoft: 'rgba(225, 29, 72, 0.12)',
+    shape: 'square',
+  },
+  Perkantoran: {
+    key: 'Perkantoran',
+    label: 'Perkantoran',
+    shortLabel: 'Gedung Perkantoran',
+    color: '#4F46E5',
+    bgSoft: 'rgba(79, 70, 229, 0.12)',
+    shape: 'hexagon',
+  },
+  'Area terbuka': {
+    key: 'Area terbuka',
+    label: 'Area terbuka',
+    shortLabel: 'Area Terbuka / RTH',
+    color: '#059669',
+    bgSoft: 'rgba(5, 150, 105, 0.13)',
+    shape: 'circle_leaf',
+  },
+  'Permukiman, perdagangan': {
+    key: 'Permukiman, perdagangan',
+    label: 'Permukiman, perdagangan',
+    shortLabel: 'Campuran (Hunian & Niaga)',
+    color: '#D97706',
+    bgSoft: 'rgba(217, 119, 6, 0.13)',
+    shape: 'diamond',
+  },
+  'Belum Terkategori': {
+    key: 'Belum Terkategori',
+    label: 'Belum Terkategori',
+    shortLabel: 'Belum Terkategori',
+    color: '#64748B',
+    bgSoft: 'rgba(100, 116, 139, 0.14)',
+    shape: 'dashed',
+  },
+};
+
+export function getBangunanMeta(rawName) {
+  const key = (rawName || '').trim() || 'Belum Terkategori';
+  return (
+    BANGUNAN_META[key] || {
+      key,
+      label: key,
+      shortLabel: key,
+      color: '#64748B',
+      bgSoft: 'rgba(100, 116, 139, 0.14)',
+      shape: 'dashed',
+    }
+  );
+}
+
+/**
+ * Returns crisp inline SVG badge matching the exact shape + glyph rendered on OpenLayers 2D markers.
+ */
+export function renderBuildingSymbolSvg(rawName, size = 22) {
+  const meta = getBangunanMeta(rawName);
+  const c = meta.color;
+  let outer = `<circle cx="16" cy="16" r="13.5" fill="${c}" stroke="#FFFFFF" stroke-width="2"/>`;
+  let glyph = `<circle cx="16" cy="16" r="4.2" fill="none" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="1.6" fill="#fff"/>`;
+
+  if (meta.shape === 'square') {
+    outer = `<rect x="3" y="3" width="26" height="26" rx="6" fill="${c}" stroke="#FFFFFF" stroke-width="2"/>`;
+    // Storefront awning + shop windows
+    glyph = `<path d="M8 13.5h16l-1.5-4.2H9.5L8 13.5zm1.4 1.5v7.2h13.2V15h-2.1v4.8h-4.1V15h-1.8v4.8h-3.1V15H9.4z" fill="#fff"/>`;
+  } else if (meta.shape === 'hexagon') {
+    outer = `<polygon points="16,2 28.5,9 28.5,23 16,30 3.5,23 3.5,9" fill="${c}" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>`;
+    // Multi-story office tower
+    glyph = `<path d="M10.5 23.5h11V8.5h-11v15zm2.2-12.5h2.2v2.2h-2.2V11zm4.4 0h2.2v2.2h-2.2V11zm-4.4 4h2.2v2.2h-2.2V15zm4.4 0h2.2v2.2h-2.2V15zm-2.2 4.2h2.2v4.3h-2.2v-4.3z" fill="#fff"/>`;
+  } else if (meta.shape === 'circle_leaf') {
+    outer = `<circle cx="16" cy="16" r="13.5" fill="${c}" stroke="#FFFFFF" stroke-width="2"/>`;
+    // Layered park tree canopy
+    glyph = `<path d="M16 7.5l-6.2 7.5h2.8l-3.4 4.5h5.2v4h3.2v-4h5.2l-3.4-4.5h2.8L16 7.5z" fill="#fff"/>`;
+  } else if (meta.shape === 'diamond') {
+    outer = `<polygon points="16,2 30,16 16,30 2,16" fill="${c}" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>`;
+    // Dual house + storefront roof
+    glyph = `<path d="M8.5 16.5l4.2-3.8 4.2 3.8v5.5H8.5v-5.5zm7.8-2.3l3.6-3.2 3.6 3.2V22h-7.2v-7.8z" fill="#fff"/>`;
+  } else if (meta.shape === 'circle') {
+    outer = `<circle cx="16" cy="16" r="13.5" fill="${c}" stroke="#FFFFFF" stroke-width="2"/>`;
+    // Crisp pitched-roof house
+    glyph = `<path d="M16 8.5l-7.5 6.3h2.2v7.7h4v-4.6h2.6v4.6h4v-7.7h2.2L16 8.5z" fill="#fff"/>`;
+  } else {
+    outer = `<circle cx="16" cy="16" r="13" fill="${c}" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="3 2"/>`;
+  }
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 32 32" style="display:inline-block;vertical-align:middle;flex-shrink:0;" aria-hidden="true">${outer}${glyph}</svg>`;
+}
+
+const MONTHS_ID_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const MONTHS_ID_FULL = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+export function parseDateYMD(raw) {
+  if (!raw) return null;
+  const m = String(raw).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  return {
+    iso: `${m[1]}-${m[2]}-${m[3]}`,
+    year: Number(m[1]),
+    month: Number(m[2]),
+    day: Number(m[3]),
+  };
+}
+
+export function formatDateID(raw, fullMonth = false) {
+  const p = parseDateYMD(raw);
+  if (!p) return '-';
+  const mon = (fullMonth ? MONTHS_ID_FULL : MONTHS_ID_SHORT)[p.month - 1] || String(p.month);
+  return `${p.day} ${mon} ${p.year}`;
+}
 
 export const METRIC_DEFINITIONS = {
   suhu_avg: {

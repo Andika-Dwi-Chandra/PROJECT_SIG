@@ -1,6 +1,7 @@
 import { Circle as CircleStyle, Fill, Icon, Stroke, Style, Text } from 'ol/style';
 import {
   BANGUNAN_COLORS,
+  getBangunanMeta,
   getKelurahanVisualState,
   getPointVisualState,
   getThermalColor,
@@ -8,44 +9,237 @@ import {
 
 export { BANGUNAN_COLORS, getThermalColor };
 
-const iconCache = new Map();
+// Cached HiDPI HTMLCanvasElement markers (synchronous getImageSize() -> 100% reliable OpenLayers 10 hit detection)
+const canvasIconCache = new Map();
 
-function getBuildingGlyphSvg(bangunan) {
-  switch (bangunan) {
-    case 'Perdagangan':
-      return `<path d="M9 14h14l-1.2-3.8H10.2L9 14zm1 1.5v6.5h12v-6.5h-1.8v4.5h-3.4v-4.5h-1.6v4.5h-3.4v-4.5H10z" fill="#fff"/>`;
-    case 'Permukiman':
-      return `<path d="M16 9.5l-7 5.8h2v6.7h4v-4h2v4h4v-6.7h2l-7-5.8z" fill="#fff"/>`;
-    case 'Perkantoran':
-      return `<path d="M10.5 22h11v-11h-11v11zm2-9h2v2h-2v-2zm5 0h2v2h-2v-2zm-5 3.5h2v2h-2v-2zm5 0h2v2h-2v-2z" fill="#fff"/>`;
-    case 'Area terbuka':
-      return `<path d="M16 9c-2.9 0-5 2.2-5 4.8 0 2 1.3 3.7 3.2 4.4V22h3.6v-3.8c1.9-.7 3.2-2.4 3.2-4.4C21 11.2 18.9 9 16 9z" fill="#fff"/>`;
-    case 'Permukiman, perdagangan':
-      return `<path d="M9 15.5l4-3.5 4 3.5V21H9v-5.5zm7.5-2l3.5-3 3.5 3V21h-7v-7.5z" fill="#fff"/>`;
-    default:
-      return `<circle cx="16" cy="16" r="4.2" fill="none" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="1.5" fill="#fff"/>`;
+function drawBadgeShape(ctx, shape, fillColor, strokeColor, strokeWidth, isSelected) {
+  const cx = 32;
+  const cy = 32;
+
+  ctx.save();
+  // Soft studio drop shadow for projector contrast
+  ctx.shadowColor = isSelected ? 'rgba(2, 132, 199, 0.42)' : 'rgba(15, 23, 42, 0.24)';
+  ctx.shadowBlur = isSelected ? 10 : 6;
+  ctx.shadowOffsetY = 2;
+
+  ctx.beginPath();
+  if (shape === 'square') {
+    const x = 9;
+    const y = 9;
+    const w = 46;
+    const h = 46;
+    const r = 10;
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  } else if (shape === 'hexagon') {
+    const rad = 24;
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI / 3) * i - Math.PI / 2;
+      const px = cx + rad * Math.cos(ang);
+      const py = cy + rad * Math.sin(ang);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else if (shape === 'diamond') {
+    ctx.moveTo(cx, 6);
+    ctx.lineTo(58, cy);
+    ctx.lineTo(cx, 58);
+    ctx.lineTo(6, cy);
+    ctx.closePath();
+  } else {
+    ctx.arc(cx, cy, 23, 0, Math.PI * 2);
+  }
+
+  ctx.fillStyle = fillColor;
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp stroke rim
+  ctx.save();
+  ctx.beginPath();
+  if (shape === 'square') {
+    const x = 9;
+    const y = 9;
+    const w = 46;
+    const h = 46;
+    const r = 10;
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  } else if (shape === 'hexagon') {
+    const rad = 24;
+    for (let i = 0; i < 6; i++) {
+      const ang = (Math.PI / 3) * i - Math.PI / 2;
+      const px = cx + rad * Math.cos(ang);
+      const py = cy + rad * Math.sin(ang);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  } else if (shape === 'diamond') {
+    ctx.moveTo(cx, 6);
+    ctx.lineTo(58, cy);
+    ctx.lineTo(cx, 58);
+    ctx.lineTo(6, cy);
+    ctx.closePath();
+  } else {
+    ctx.arc(cx, cy, 23, 0, Math.PI * 2);
+  }
+  if (shape === 'dashed' && !isSelected) {
+    ctx.setLineDash([6, 4]);
+  }
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = strokeWidth;
+  ctx.stroke();
+  ctx.restore();
+
+  // Outer selection halo when selected/highlighted
+  if (isSelected) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 29.5, 0, Math.PI * 2);
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = '#0284C7';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
   }
 }
 
-function getMarkerSvgUri(bangunan, fillColor, isSelected) {
-  const key = `${bangunan}|${fillColor}|${isSelected ? 1 : 0}`;
-  if (iconCache.has(key)) return iconCache.get(key);
+function drawCategoryGlyph(ctx, shape) {
+  ctx.save();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
-  const ringStroke = isSelected ? '#0F172A' : '#FFFFFF';
-  const ringWidth = isSelected ? '3' : '2.5';
-  const outerHalo = isSelected
-    ? `<circle cx="16" cy="16" r="15" fill="none" stroke="#0284C7" stroke-width="2" stroke-dasharray="3 2"/>`
-    : `<circle cx="16" cy="16" r="13.6" fill="none" stroke="rgba(15,23,42,0.16)" stroke-width="1"/>`;
+  if (shape === 'square') {
+    // Perdagangan: Storefront awning + windows
+    ctx.beginPath();
+    ctx.moveTo(18, 27);
+    ctx.lineTo(21, 19);
+    ctx.lineTo(43, 19);
+    ctx.lineTo(46, 27);
+    ctx.closePath();
+    ctx.fill();
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
-    ${outerHalo}
-    <circle cx="16" cy="16" r="11.8" fill="${fillColor}" stroke="${ringStroke}" stroke-width="${ringWidth}"/>
-    ${getBuildingGlyphSvg(bangunan)}
-  </svg>`;
+    ctx.fillRect(20, 29, 24, 15);
+    ctx.fillStyle = 'rgba(225, 29, 72, 0.85)';
+    ctx.fillRect(23, 33, 6, 7);
+    ctx.fillRect(32, 33, 9, 11);
+  } else if (shape === 'hexagon') {
+    // Perkantoran: Tall civic office tower with window grid
+    ctx.fillRect(21, 17, 22, 28);
+    ctx.fillStyle = 'rgba(79, 70, 229, 0.9)';
+    const cols = [24, 30, 36];
+    const rows = [20, 26, 32];
+    for (const r of rows) {
+      for (const c of cols) {
+        ctx.fillRect(c, r, 3.8, 3.8);
+      }
+    }
+    ctx.fillRect(29, 38, 6, 7);
+  } else if (shape === 'circle_leaf') {
+    // Area terbuka: Layered park tree canopy + trunk
+    ctx.beginPath();
+    ctx.moveTo(32, 14);
+    ctx.lineTo(20, 29);
+    ctx.lineTo(26, 29);
+    ctx.lineTo(18, 39);
+    ctx.lineTo(46, 39);
+    ctx.lineTo(38, 29);
+    ctx.lineTo(44, 29);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(29.5, 39, 5, 7);
+  } else if (shape === 'diamond') {
+    // Permukiman, perdagangan: Dual overlapping roofs (house + shop)
+    ctx.beginPath();
+    ctx.moveTo(19, 33);
+    ctx.lineTo(27, 25);
+    ctx.lineTo(35, 33);
+    ctx.lineTo(35, 43);
+    ctx.lineTo(19, 43);
+    ctx.closePath();
+    ctx.fill();
 
-  const uri = `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-  iconCache.set(key, uri);
-  return uri;
+    ctx.beginPath();
+    ctx.moveTo(31, 28);
+    ctx.lineTo(38, 21);
+    ctx.lineTo(45, 28);
+    ctx.lineTo(45, 43);
+    ctx.lineTo(31, 43);
+    ctx.closePath();
+    ctx.fill();
+  } else if (shape === 'circle') {
+    // Permukiman: Crisp pitched-roof house
+    ctx.beginPath();
+    ctx.moveTo(32, 16);
+    ctx.lineTo(17, 29);
+    ctx.lineTo(21, 29);
+    ctx.lineTo(21, 44);
+    ctx.lineTo(29, 44);
+    ctx.lineTo(29, 35);
+    ctx.lineTo(35, 35);
+    ctx.lineTo(35, 44);
+    ctx.lineTo(43, 44);
+    ctx.lineTo(43, 29);
+    ctx.lineTo(47, 29);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Belum Terkategori: Crosshair survey pin
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(32, 32, 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(32, 32, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function getMarkerCanvas(bangunan, fillColor, thermalDotColor, isSelected) {
+  const key = `${bangunan}|${fillColor}|${thermalDotColor || ''}|${isSelected ? 1 : 0}`;
+  if (canvasIconCache.has(key)) return canvasIconCache.get(key);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+
+  const meta = getBangunanMeta(bangunan);
+  const strokeColor = isSelected ? '#0F172A' : '#FFFFFF';
+  const strokeWidth = isSelected ? 4.8 : 4.0;
+
+  drawBadgeShape(ctx, meta.shape, fillColor, strokeColor, strokeWidth, isSelected);
+  drawCategoryGlyph(ctx, meta.shape);
+
+  // Small crisp thermal indicator dot at top-right corner when colored by building category
+  if (thermalDotColor) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(50, 14, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = thermalDotColor;
+    ctx.fill();
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  canvasIconCache.set(key, canvas);
+  return canvas;
 }
 
 export function createPointStyleFn(getOptions) {
@@ -69,18 +263,17 @@ export function createPointStyleFn(getOptions) {
     }
 
     const ptVis = getPointVisualState(p, opts.kelurahanTheme);
-    const color =
-      opts.pointMode === 'icon_category'
-        ? BANGUNAN_COLORS[bangunan] || '#64748B'
-        : ptVis.color;
+    const meta = getBangunanMeta(bangunan);
+    const isCategoryMode = opts.pointMode === 'icon_category';
+    const fillColor = isCategoryMode ? meta.color : ptVis.color;
 
     if (opts.pointMode === 'proportional') {
-      const radius = 7 + sizeFactor * 9.5 + (isHighlighted ? 2.5 : 0);
+      const radius = 8 + sizeFactor * 9.5 + (isHighlighted ? 2.5 : 0);
       return new Style({
         image: new CircleStyle({
           radius,
           fill: new Fill({
-            color: hexToRgba(color, 0.92),
+            color: hexToRgba(ptVis.color, 0.92),
           }),
           stroke: new Stroke({
             color: isHighlighted ? '#0F172A' : '#FFFFFF',
@@ -98,13 +291,15 @@ export function createPointStyleFn(getOptions) {
       });
     }
 
-    const scale = 0.8 + sizeFactor * 0.44 + (isHighlighted ? 0.16 : 0);
-    const uri = getMarkerSvgUri(bangunan, color, isHighlighted);
+    // HiDPI 64x64 canvas scaled smoothly to ~30-42px visual badge
+    const scale = 0.48 + sizeFactor * 0.16 + (isHighlighted ? 0.08 : 0);
+    const thermalDotColor = isCategoryMode ? ptVis.color : null;
+    const canvas = getMarkerCanvas(bangunan, fillColor, thermalDotColor, isHighlighted);
 
     const styles = [
       new Style({
         image: new Icon({
-          src: uri,
+          img: canvas,
           scale,
         }),
       }),
@@ -115,7 +310,7 @@ export function createPointStyleFn(getOptions) {
         new Style({
           text: new Text({
             text: `${p.Title} (${ptVis.label})`,
-            offsetY: 21,
+            offsetY: 22,
             font: '700 11px "Plus Jakarta Sans", sans-serif',
             fill: new Fill({ color: '#0F172A' }),
             stroke: new Stroke({ color: 'rgba(255, 255, 255, 0.96)', width: 4 }),
@@ -245,6 +440,9 @@ export function createRoadStyleFn(getOptions) {
     const opts = getOptions();
     const p = feature.getProperties();
     const rType = p.type || 'residential';
+    const isSelected =
+      (opts.selectedRoadFid != null && opts.selectedRoadFid === p.FID) ||
+      (opts.selectedRoadName && p.name && opts.selectedRoadName === p.name);
 
     let width = 2.4;
     let color = '#475569';
@@ -262,6 +460,38 @@ export function createRoadStyleFn(getOptions) {
     if (opts.roadThermalMode) {
       color = getThermalColor(Number(p.Suhu_C) || 30);
       width += 0.6;
+    }
+
+    if (isSelected) {
+      return [
+        new Style({
+          zIndex: 12,
+          stroke: new Stroke({
+            color: 'rgba(2, 132, 199, 0.34)',
+            width: width + 7,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }),
+        }),
+        new Style({
+          zIndex: 13,
+          stroke: new Stroke({
+            color: '#FFFFFF',
+            width: width + 3,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }),
+        }),
+        new Style({
+          zIndex: 14,
+          stroke: new Stroke({
+            color: '#0284C7',
+            width: width + 1.2,
+            lineCap: 'round',
+            lineJoin: 'round',
+          }),
+        }),
+      ];
     }
 
     return [

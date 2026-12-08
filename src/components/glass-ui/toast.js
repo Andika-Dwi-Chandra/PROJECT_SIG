@@ -15,18 +15,28 @@ function ensureStack() {
   return stackEl;
 }
 
-export function showToast(message, type = 'info', durationMs = 3400) {
+export function showToast(message, type = 'info', durationMs = 3600) {
   const host = ensureStack();
   const item = document.createElement('div');
   item.className = `toast-item is-${type}`;
+  item.setAttribute('role', type === 'error' ? 'alert' : 'status');
   item.innerHTML = `
     <span class="toast-dot" aria-hidden="true"></span>
-    <span>${escapeHtml(message)}</span>
+    <span class="toast-msg">${escapeHtml(message)}</span>
   `;
   host.appendChild(item);
 
-  setTimeout(() => {
+  let timer = null;
+  const dismiss = () => {
     item.classList.add('is-leaving');
     setTimeout(() => item.remove(), 260);
-  }, durationMs);
+  };
+  const schedule = () => {
+    timer = setTimeout(dismiss, durationMs);
+  };
+  item.addEventListener('pointerenter', () => {
+    if (timer) clearTimeout(timer);
+  });
+  item.addEventListener('pointerleave', schedule);
+  schedule();
 }
