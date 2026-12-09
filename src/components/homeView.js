@@ -73,7 +73,7 @@ export function mountHomeView(container, store, { onNavigate }) {
 
             <div class="hero-metric-strip" aria-label="Ringkasan Data Survei">
               <div class="hero-metric-cell">
-                <div class="hero-metric-label">${datasets.dataSource === 'supabase' ? 'Suhu Rata-rata Live' : 'Suhu Rata-rata Survei'}</div>
+                <div class="hero-metric-label">Suhu Rata-rata</div>
                 <div class="hero-metric-val" style="color:#c2410c;">${summary.avgTemp}°C</div>
                 <div class="hero-metric-sub">Rentang ${summary.minTemp}–${summary.maxTemp}°C</div>
               </div>

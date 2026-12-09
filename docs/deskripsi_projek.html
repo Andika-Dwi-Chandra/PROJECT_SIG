@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<title>Deskripsi Proyek — Atlas Mikroiklim Pekanbaru</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10.5pt; line-height: 1.5; color: #0f172a; }
+  h1 { font-size: 22pt; margin: 0 0 4px; color: #0369a1; }
+  .sub { color: #475569; margin-bottom: 14px; }
+  h2 { font-size: 13.5pt; color: #0369a1; border-bottom: 2px solid #bae6fd; padding-bottom: 3px; margin: 20px 0 8px; page-break-after: avoid; }
+  h3 { font-size: 11pt; margin: 12px 0 4px; page-break-after: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 10px; page-break-inside: auto; }
+  tr { page-break-inside: avoid; }
+  th, td { border: 1px solid #cbd5e1; padding: 5px 8px; text-align: left; vertical-align: top; font-size: 9.8pt; }
+  th { background: #e0f2fe; }
+  code { font-family: Consolas, monospace; font-size: 9.3pt; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; }
+  ul { margin: 4px 0 8px 18px; padding: 0; }
+  li { margin-bottom: 2px; }
+  .note { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 7px 10px; margin: 8px 0; }
+</style>
+</head>
+<body>
+
+<h1>Atlas Mikroiklim Pekanbaru</h1>
+<div class="sub">WebGIS 3D &amp; OpenLayers 10 — Proyek SIG Kelompok 8 · Deskripsi proyek dari kode, teknologi, dan database</div>
+
+<h2>1. Gambaran Proyek</h2>
+<p><b>Atlas Mikroiklim Pekanbaru</b> adalah aplikasi WebGIS untuk menganalisis mikroiklim dan fenomena panas perkotaan (Urban Heat Island/UHI) di Kota Pekanbaru. Aplikasi berbahasa Indonesia dan berjalan sebagai Single Page Application (SPA) dengan routing berbasis hash (<code>#home</code>, <code>#map</code>, <code>#analysis</code>, <code>#admin</code>).</p>
+<p>Data yang dipakai:</p>
+<ul>
+  <li><b>30 titik survei lapangan</b> — suhu, kelembapan, skor vegetasi (0–9), kategori bangunan, lebar jalan, elevasi.</li>
+  <li><b>58 poligon kelurahan</b> dan jaringan jalan.</li>
+  <li><b>Layer hasil analisis spasial</b> — buffer 50 m, intersect, dan spatial join.</li>
+</ul>
+
+<h2>2. Halaman Utama</h2>
+<table>
+<tr><th style="width:24%">Halaman</th><th>Isi</th></tr>
+<tr><td>Home</td><td>Hero dengan latar Dot Field (canvas Perlin noise), diorama 3D "story" yang menyatu dengan halaman, dan narasi yang berganti saat di-scroll.</td></tr>
+<tr><td>Peta</td><td>Dua mesin peta yang bisa ditukar: 3D Diorama (Three.js) dan 2D (OpenLayers 10). Dilengkapi filter, layer, legenda, pencarian kelurahan, popup, panel detail titik, kursor peta kustom dengan jejak bintang, dan galeri foto titik.</td></tr>
+<tr><td>Analisis &amp; Keputusan</td><td>KPI, peringkat prioritas kelurahan, skor keputusan MCDA berbobot (default: suhu 45, vegetasi 35, buffer 20), serta tabel survei yang bisa dicari dan diurutkan.</td></tr>
+<tr><td>Admin</td><td>Login Supabase, tambah/ubah/hapus titik pengamatan (CRUD), dan pilih koordinat langsung dari peta.</td></tr>
+</table>
+
+<h2>3. Teknologi yang Digunakan</h2>
+<table>
+<tr><th style="width:24%">Kategori</th><th>Teknologi</th></tr>
+<tr><td>Build tool</td><td>Vite 6 (<code>base: './'</code>, chunk manual <code>vendor-three</code>, <code>vendor-ol</code>, <code>vendor-spatial</code>)</td></tr>
+<tr><td>Bahasa</td><td>JavaScript ES Modules (tanpa framework UI) dan CSS</td></tr>
+<tr><td>Peta 2D</td><td>OpenLayers <code>^10.2.1</code></td></tr>
+<tr><td>Peta 3D</td><td>Three.js <code>^0.187.0</code></td></tr>
+<tr><td>Analisis spasial</td><td>Turf.js <code>^7.1.0</code></td></tr>
+<tr><td>Backend / database</td><td><code>@supabase/supabase-js ^2.119.2</code></td></tr>
+<tr><td>Font</td><td>Plus Jakarta Sans, Space Grotesk, JetBrains Mono (Google Fonts)</td></tr>
+<tr><td>Basemap</td><td>Esri World Light Gray, Esri World Imagery (satelit), Esri Topo, OpenStreetMap</td></tr>
+</table>
+
+<h3>Struktur kode (<code>src/</code>, ±9.400 baris JS dan ±3.480 baris CSS)</h3>
+<ul>
+  <li><code>main.js</code> — bootstrap, routing, preloader.</li>
+  <li><code>store/spatialStore.js</code> — state global.</li>
+  <li><code>services/dataService.js</code> dan <code>supabaseClient.js</code> — pemuatan data, ringkasan, autentikasi, dan CRUD.</li>
+  <li><code>analysis/spatialAnalysis.js</code> — query spasial dan MCDA.</li>
+  <li><code>components/</code> — <code>homeView</code>, <code>mapWorkbench</code>, <code>analysisView</code>, <code>adminView</code>, <code>map2d/</code>, <code>three/</code>, <code>glass-ui/</code> (navbar, preloader, toast, dotFieldBg, mapCursor).</li>
+  <li><code>design-system/</code> — <code>tokens.css</code>, <code>components.css</code>, <code>cartography.js</code> (palet, simbol, perhitungan THI).</li>
+  <li><code>data/pointPhotos.js</code> — pemetaan foto Google Drive per titik.</li>
+</ul>
+
+<h2>4. Database dan Data</h2>
+<h3>a. Supabase (PostgreSQL + PostGIS) — <code>supabase/schema.sql</code></h3>
+<ul>
+  <li>Tabel <code>public.observation_points</code>: <code>fid</code>, <code>title</code>, <code>latitude</code>, <code>longitude</code>, <code>suhu_c</code>, <code>kelembapan</code>, <code>vegetasi</code>, <code>bangunan</code>, <code>lebar_m</code>, <code>panjang_m</code>, <code>elevation</code>, <code>descriptio</code>, <code>date_creat</code>, <code>geom</code>, <code>created_at</code>, <code>updated_at</code>.</li>
+  <li><code>geom</code> bertipe <code>geometry(Point, 4326)</code> dengan indeks spasial GiST.</li>
+  <li>Constraint nilai: suhu 15–55, kelembapan 0–100, vegetasi 0–9.</li>
+  <li>Trigger <code>sync_observation_point_geom</code> mengisi <code>geom</code> dari longitude/latitude dan memperbarui <code>updated_at</code> otomatis.</li>
+  <li><b>Row Level Security:</b> pengunjung (<code>anon</code>) hanya boleh membaca; hanya <code>authenticated</code> (admin) yang boleh INSERT, UPDATE, DELETE.</li>
+  <li>Seed 30 titik awal (hanya dijalankan jika tabel masih kosong).</li>
+  <li>Konfigurasi lewat <code>VITE_SUPABASE_URL</code> dan <code>VITE_SUPABASE_ANON_KEY</code> di <code>.env</code>; login admin memakai <code>signInWithPassword</code>.</li>
+</ul>
+
+<h3>b. GeoJSON statis — <code>public/data/</code> (total ±2,6 MB)</h3>
+<p><code>pekanbaru_kelurahan</code>, <code>area_kelurahan</code>, <code>jalan</code>, <code>titik_pengamatan</code>, <code>pekanbaru_boundary</code>, <code>pekanbaru_mask</code>, <code>buffer_50m</code>, <code>intersect</code>, <code>spatial_join</code>.</p>
+
+<h3>c. Alur data</h3>
+<p>Fungsi <code>loadAllSpatialData</code> mengambil sembilan GeoJSON, lalu mengambil titik survei dari Supabase (tabel <code>observation_points</code>). Jika Supabase gagal atau belum dikonfigurasi, aplikasi memakai <code>titik_pengamatan.geojson</code> sebagai fallback. Setiap titik dicocokkan ke kelurahan dengan <code>turf.booleanPointInPolygon</code>, lalu ringkasan statistik dihitung.</p>
+
+<h3>d. Foto titik (Google Drive)</h3>
+<ul>
+  <li>Foto diambil dari folder Drive publik lewat URL thumbnail (<code>drive.google.com/thumbnail?id=…</code>). Titik N memakai folder <code>Tempat{N}</code> (FID 0 → <code>Tempat1</code>).</li>
+  <li>Galeri tampil di popup 2D dan panel detail, lengkap dengan lightbox.</li>
+  <li><code>Tempat7</code> dan <code>Tempat27</code> tidak ada di folder Drive, sehingga titik 7 dan 27 menampilkan pesan "belum tersedia".</li>
+</ul>
+<div class="note"><b>Status verifikasi:</b> hanya satu URL thumbnail yang diuji dan berhasil dimuat tanpa login. Galeri di aplikasi belum diuji di browser karena sub-agent penguji terkena batas kuota.</div>
+
+<h2>5. Metodologi Analisis</h2>
+<ul>
+  <li><b>THI (Temperature Humidity Index)</b> dari suhu dan kelembapan (<code>cartography.js</code>).</li>
+  <li><b>Query spasial:</b> point-in-polygon per kelurahan dan titik per ruas jalan dengan <code>pointToLineDistance</code>.</li>
+  <li><b>MCDA:</b> <code>computeWeightedDecisionScores</code> menghitung skor prioritas intervensi dari suhu, vegetasi, dan persentase buffer.</li>
+  <li><b>Klasifikasi zona:</b> panas tinggi, sedang, dan sejuk.</li>
+</ul>
+
+<h2>6. Catatan Teknis</h2>
+<ul>
+  <li>Skema database belum menyimpan URL foto; pemetaan foto ada di kode (<code>pointPhotos.js</code>).</li>
+  <li>Kebijakan RLS mengizinkan semua user <code>authenticated</code> mengubah data (<code>using (true)</code>) — cukup untuk satu admin, perlu dibatasi bila akun dibuka untuk banyak orang.</li>
+  <li><b>Audit performa (belum diterapkan):</b> saat berjalan, Chrome memakai ±3,2 GB private memory dan Node ±0,9 GB; GPU process Chrome ±750 MB. Penyebab utama: dua konteks WebGL aktif bersamaan, dua loop animasi yang tidak pernah berhenti, serta semua view dan engine dimuat di awal.</li>
+</ul>
+
+</body>
+</html>
